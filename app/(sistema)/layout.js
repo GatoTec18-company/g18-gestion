@@ -19,6 +19,7 @@ const MENU = [
   ['/clientes', 'Clientes', 'clientes'],
   ['/libro', 'Libro diario', 'libro'],
   ['/prestamos', 'Préstamos', 'libro'],
+  ['/compras', 'Compras', 'compras'],
   ['/proveedores', 'Proveedores', 'proveedores'],
   ['/creditos', 'Créditos y bancos', 'creditos'],
   ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos'],

@@ -1,0 +1,85 @@
+'use server';
+import { transaccion } from '@/lib/db';
+import { fechaValida, monto, texto } from '@/lib/entrada';
+import { accion, exigir } from './comun';
+
+const ESTADOS = ['pedido', 'enviado', 'entregado', 'cancelado'];
+const fechaDe = (fd, k) => { const f = String(fd.get(k) ?? ''); return fechaValida(f) ? f : null; };
+
+async function deEmpresa(q, tabla, id, empresa, nombre) {
+  if (!id) return;
+  const [r] = await q(`select empresa_id from ${tabla} where id = $1`, [id]);
+  exigir(r && r.empresa_id === empresa, `${nombre} debe ser de la empresa que paga.`);
+}
+
+// Registrar desde dónde se pagó: crea el egreso en el libro de la empresa elegida
+export const pagarCompra = accion('compras', async (ctx, fd) => {
+  const id = texto(fd.get('compra_id'));
+  const empresa = texto(fd.get('empresa_id'));
+  exigir(ctx.empresasCon('libro').includes(empresa), 'Necesitas permiso de Libro diario en la empresa que paga.');
+  const valor = monto(fd.get('monto'));
+  exigir(valor > 0, 'Escribe cuánto se pagó.');
+  const fecha = fechaDe(fd, 'fecha');
+  exigir(fecha, 'Elige la fecha del pago.');
+  const cuenta = texto(fd.get('cuenta_id')), bolsillo = texto(fd.get('bolsillo_id')), categoria = texto(fd.get('categoria_id'));
+  exigir(cuenta && bolsillo && categoria, 'Elige cuenta, bolsillo y categoría.');
+  const pedido = texto(fd.get('pedido_id'));
+  await transaccion(async q => {
+    const [c] = await q('select * from compras where id = $1 for update', [id]);
+    exigir(c, 'Compra no encontrada.');
+    exigir(!c.movimiento_id, 'Esta compra ya tiene el pago registrado.');
+    await deEmpresa(q, 'cuentas', cuenta, empresa, 'La cuenta');
+    await deEmpresa(q, 'bolsillos', bolsillo, empresa, 'El bolsillo');
+    await deEmpresa(q, 'categorias_gasto', categoria, empresa, 'La categoría');
+    if (pedido) exigir((await q('select 1 from pedidos where id = $1 and empresa_id = any($2)', [pedido, ctx.empresasCon('pedidos')])).length, 'Pedido no encontrado.');
+    const [prov] = await q(`select id from terceros where empresa_id = $1 and es_proveedor and lower(nombre) = lower($2) limit 1`, [empresa, c.tienda]);
+    const concepto = `${c.tienda}${c.numero_pedido ? ` ${c.numero_pedido}` : ''}${c.producto ? `: ${c.producto}` : ''}`.slice(0, 200);
+    const [m] = await q(`insert into movimientos (empresa_id, fecha, tipo, cuenta_id, monto, concepto, categoria_id, bolsillo_id, tercero_id, pedido_id)
+                         values ($1,$2,'egreso',$3,$4,$5,$6,$7,$8,$9) returning id`,
+      [empresa, fecha, cuenta, valor, concepto, categoria, bolsillo, prov?.id ?? null, pedido]);
+    await q('update compras set movimiento_id = $2, empresa_id = $3, pedido_id = $4, total = coalesce(total, $5), actualizado_en = now() where id = $1',
+      [id, m.id, empresa, pedido, valor]);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: 'Pago registrado: el egreso quedó en el libro de la empresa que pagó.' };
+});
+
+export const quitarPagoCompra = accion('compras', async (ctx, fd) => {
+  const id = texto(fd.get('compra_id'));
+  await transaccion(async q => {
+    const [c] = await q('select * from compras where id = $1', [id]);
+    exigir(c?.movimiento_id, 'Esta compra no tiene pago registrado.');
+    exigir(ctx.empresasCon('libro').includes(c.empresa_id), 'Necesitas permiso de Libro diario en esa empresa.');
+    await q('update compras set movimiento_id = null, empresa_id = null, actualizado_en = now() where id = $1', [id]);
+    await q('delete from movimientos where id = $1', [c.movimiento_id]);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: 'Se quitó el pago (y su egreso del libro).' };
+});
+
+export const guardarCompra = accion('compras', async (ctx, fd) => {
+  const id = texto(fd.get('compra_id'));
+  const estado = ESTADOS.includes(fd.get('estado')) ? fd.get('estado') : 'pedido';
+  const datos = [texto(fd.get('producto'))?.slice(0, 200) ?? null, monto(fd.get('total')), estado, fechaDe(fd, 'entrega_estimada'),
+    texto(fd.get('numero_pedido')), texto(fd.get('nota'))];
+  await transaccion(async q => {
+    if (id) {
+      exigir((await q('select 1 from compras where id = $1', [id])).length, 'Compra no encontrada.');
+      await q(`update compras set producto=$2, total=$3, estado=$4, entrega_estimada=$5, numero_pedido=coalesce($6, numero_pedido), nota=$7, actualizado_en=now() where id=$1`, [id, ...datos]);
+    } else {
+      exigir(datos[0], 'Escribe qué se compró.');
+      await q(`insert into compras (producto, total, estado, entrega_estimada, numero_pedido, nota, tienda, fecha, origen)
+               values ($1,$2,$3,$4,$5,$6,$7,$8,'manual')`, [...datos, texto(fd.get('tienda')) ?? 'Amazon', fechaDe(fd, 'fecha') ?? new Date().toISOString().slice(0, 10)]);
+    }
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: id ? 'Compra actualizada.' : 'Compra agregada.' };
+});
+
+export const borrarCompra = accion('compras', async (ctx, fd) => {
+  const id = texto(fd.get('compra_id'));
+  await transaccion(async q => {
+    const [c] = await q('select movimiento_id from compras where id = $1', [id]);
+    exigir(c, 'Compra no encontrada.');
+    exigir(!c.movimiento_id, 'Primero quita el pago registrado.');
+    await q('delete from compras where id = $1', [id]);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: 'Compra borrada.' };
+});

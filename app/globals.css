@@ -310,3 +310,4 @@ details > summary { cursor: pointer; color: var(--marca); font-weight: 600; font
 .esq-kpis .esq { height: 84px; }
 .esq-caja { height: 320px; }
 @keyframes brillo { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.pasos { padding-left: 20px; display: grid; gap: 6px; }
