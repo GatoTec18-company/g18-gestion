@@ -2,6 +2,7 @@
 import { transaccion } from '@/lib/db';
 import { fechaValida, monto, texto } from '@/lib/entrada';
 import { accion, exigir } from './comun';
+import { enlazarCompra } from '@/lib/enlaceCompras';
 
 const ESTADOS = ['pedido', 'enviado', 'entregado', 'cancelado'];
 const fechaDe = (fd, k) => { const f = String(fd.get(k) ?? ''); return fechaValida(f) ? f : null; };
@@ -90,10 +91,12 @@ export const guardarCompra = accion('compras', async (ctx, fd) => {
     if (id) {
       exigir((await q('select 1 from compras where id = $1', [id])).length, 'Compra no encontrada.');
       await q(`update compras set producto=$2, total=$3, estado=$4, entrega_estimada=$5, numero_pedido=coalesce($6, numero_pedido), nota=$7, actualizado_en=now() where id=$1`, [id, ...datos]);
+      await enlazarCompra(q, id);
     } else {
       exigir(datos[0], 'Escribe qué se compró.');
-      await q(`insert into compras (producto, total, estado, entrega_estimada, numero_pedido, nota, tienda, fecha, origen)
-               values ($1,$2,$3,$4,$5,$6,$7,$8,'manual')`, [...datos, texto(fd.get('tienda')) ?? 'Amazon', fechaDe(fd, 'fecha') ?? new Date().toISOString().slice(0, 10)]);
+      const [n] = await q(`insert into compras (producto, total, estado, entrega_estimada, numero_pedido, nota, tienda, fecha, origen)
+               values ($1,$2,$3,$4,$5,$6,$7,$8,'manual') returning id`, [...datos, texto(fd.get('tienda')) ?? 'Amazon', fechaDe(fd, 'fecha') ?? new Date().toISOString().slice(0, 10)]);
+      await enlazarCompra(q, n.id);   // si el número está en un pedido de cliente, se enlazan
     }
   }, ctx.usuario.id);
   return { ok: true, mensaje: id ? 'Compra actualizada.' : 'Compra agregada.' };

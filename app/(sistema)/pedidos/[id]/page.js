@@ -10,6 +10,7 @@ import { Chip, Encabezado, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
 import { abonarPedido, actualizarPedido, anularAbono, guardarItem, pagarProveedorPedido } from '@/servidor/pedidos';
 
+const COMPRA = { pedido: '🧾 pedido hecho', enviado: '🚚 enviado', entregado: '📦 llegó a la tienda', cancelado: '✖ cancelado' };
 const ESTADOS = [['por_pedir', 'Por pedir'], ['pedido', 'Pedido'], ['en_camino', 'En camino'], ['recibido_en_tienda', 'Recibido en tienda'], ['entregado', 'Entregado'], ['cancelado', 'Cancelado']];
 
 export default async function Pedido({ params, searchParams }) {
@@ -18,9 +19,9 @@ export default async function Pedido({ params, searchParams }) {
   const verCostos = ctx.puede('pedidos_costos');
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const e = ctx.empresa.id;  // la plata (abonos y pagos) se registra en la empresa activa
-  const p = await uno('select v.*, p.proveedor_id, p.abonado_previo from v_pedidos v join pedidos p on p.id = v.id where v.id = $1 and v.empresa_id = any($2)', [id, ctx.empresasCon('pedidos')]);
+  const p = await uno('select v.*, p.proveedor_id, p.abonado_previo, p.orden_proveedor from v_pedidos v join pedidos p on p.id = v.id where v.id = $1 and v.empresa_id = any($2)', [id, ctx.empresasCon('pedidos')]);
   if (!p) notFound();
-  const [items, historial, proveedores, proveedoresActiva, cuentas, bolsillos, adjuntos] = await Promise.all([
+  const [items, historial, proveedores, proveedoresActiva, cuentas, bolsillos, adjuntos, compras] = await Promise.all([
     sql('select id, descripcion, cantidad, precio_venta from pedido_items where pedido_id = $1 order by descripcion', [id]),
     sql(`select a.fecha, 'Abono del cliente' concepto, a.monto, 'entra' sentido, c.nombre cuenta, m.nombre quien, a.creado_en, a.id abono_id, null::uuid mov_id
          from pedido_abonos a left join cuentas c on c.id = a.cuenta_id left join lateral (select nombre from miembros where user_id = a.registrado_por limit 1) m on true
@@ -35,6 +36,7 @@ export default async function Pedido({ params, searchParams }) {
     sql('select id, nombre, tipo from cuentas where empresa_id = $1 and activa order by tipo, nombre', [e]),
     verCostos ? sql('select id, codigo, nombre from bolsillos where empresa_id = $1 order by orden', [e]) : [],
     sql('select id, nombre, tipo from comprobantes where pedido_id = $1 order by creado_en', [id]),
+    sql(`select tienda, numero_pedido, estado, total, entrega_estimada, movimiento_id, pago_aparte from compras where pedido_id = $1 order by fecha`, [id]),
   ]);
   const hoyCol = hoy();
   const efectivo = cuentas.find(c => c.tipo === 'efectivo')?.id;
@@ -69,8 +71,16 @@ export default async function Pedido({ params, searchParams }) {
             <label>Entregado el (si aplica)<input type="date" name="fecha_entrega_real" defaultValue={p.fecha_entrega_real ?? ''} /></label>
             <label>Proveedor<select name="proveedor_id" defaultValue={p.proveedor_id ?? ''}>
               <option value="">—</option>{proveedores.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></label>
+            <label>N° de orden en la tienda<input name="orden_proveedor" defaultValue={p.orden_proveedor ?? ''} placeholder="Ej. 112-6591727-8606631" /></label>
             <label className="ancho">Observaciones<input name="observaciones" defaultValue={p.observaciones ?? ''} /></label>
           </FormAccion>
+          {compras.length > 0 ? compras.map(c => (
+            <p key={c.numero_pedido ?? c.tienda} className="muted" style={{ marginTop: 10 }}>
+              🛒 Comprado en <b>{c.tienda}</b>{c.numero_pedido ? ` · orden ${c.numero_pedido}` : ''} · {COMPRA[c.estado]}
+              {c.entrega_estimada && c.estado !== 'entregado' ? ` · llega a la tienda el ${fecha(c.entrega_estimada)}` : ''}
+              {verCostos && c.total ? ` · costó ${cop(c.total)}` : ''}
+              {verCostos && (c.movimiento_id || c.pago_aparte ? ' · pago registrado' : ' · falta registrar el pago en Compras')}
+            </p>)) : <p className="muted" style={{ marginTop: 10 }}>Cuando se compre, escribe el n° de orden de la tienda: el pedido avanza solo con los correos de Amazon.</p>}
         </section>
 
         <section className="caja">

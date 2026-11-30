@@ -3,6 +3,9 @@ import { redirect } from 'next/navigation';
 import { transaccion, uno } from '@/lib/db';
 import { clienteId, fechaValida, monto, texto } from '@/lib/entrada';
 import { accion, deLaEmpresa, empresaElegida, empresaPermitida, exigir } from './comun';
+import { enlazarPedido } from '@/lib/enlaceCompras';
+
+const orden = fd => texto(fd.get('orden_proveedor'))?.slice(0, 60) ?? null;
 
 const ESTADOS = ['por_pedir', 'pedido', 'en_camino', 'recibido_en_tienda', 'entregado', 'cancelado'];
 
@@ -48,11 +51,13 @@ const crearPedidoInterno = accion('pedidos', async (ctx, fd) => {
     // Los pedidos son compartidos: un solo consecutivo PED-### para las dos empresas
     await q(`select pg_advisory_xact_lock(hashtext('g18_pedidos_numero'))`);
     const [{ n }] = await q(`select coalesce(max(substring(numero from 5)::int), 0) + 1 n from pedidos where numero ~ '^PED-[0-9]+$'`);
-    const [p] = await q(`insert into pedidos (empresa_id, numero, fecha_pedido, fecha_estimada, cliente_id, proveedor_id, estado, observaciones)
-                         values ($1,$2,$3,$4,$5,$6,'por_pedir',$7) returning id, numero`,
+    const [p] = await q(`insert into pedidos (empresa_id, numero, fecha_pedido, fecha_estimada, cliente_id, proveedor_id, estado, observaciones, orden_proveedor)
+                         values ($1,$2,$3,$4,$5,$6,'por_pedir',$7,$8) returning id, numero`,
       [empresa, `PED-${String(n).padStart(3, '0')}`, fecha, fechaValida(fd.get('fecha_estimada')) ? fd.get('fecha_estimada') : null,
-       cliente, prov, texto(fd.get('observaciones'))]);
+       cliente, prov, texto(fd.get('observaciones')), orden(fd)]);
     await q('insert into pedido_items (pedido_id, descripcion, precio_venta) values ($1,$2,$3)', [p.id, texto(fd.get('producto')), valor]);
+    // Con el número de orden de la tienda queda como comprado y aparece en Compras (o se enlaza con la que llegó del correo)
+    await enlazarPedido(q, p.id);
     // El abono queda con el medio (cuenta) de la empresa activa
     if (abono > 0) await registrarAbono(q, ctx, p, { fecha, valor: abono, cuenta: texto(fd.get('cuenta_id')), cliente });
     return p.id;
@@ -68,12 +73,14 @@ export const actualizarPedido = accion('pedidos', async (ctx, fd) => {
     const empresa = await empresaPermitida(q, 'pedidos', id, ctx, 'pedidos');
     const prov = texto(fd.get('proveedor_id'));
     if (prov) await deLaEmpresa(q, 'terceros', prov, empresa);
+    const [antes] = await q('select orden_proveedor from pedidos where id = $1', [id]);
     await q(`update pedidos set estado = $2::estado_pedido, fecha_estimada = $3, proveedor_id = $4, observaciones = $5,
                fecha_entrega_real = case when $2::estado_pedido = 'entregado'
-                 then coalesce($6::date, fecha_entrega_real, current_date) else null end
+                 then coalesce($6::date, fecha_entrega_real, current_date) else null end, orden_proveedor = $7
              where id = $1`,
       [id, estado, fechaValida(fd.get('fecha_estimada')) ? fd.get('fecha_estimada') : null, prov,
-       texto(fd.get('observaciones')), fechaValida(fd.get('fecha_entrega_real')) ? fd.get('fecha_entrega_real') : null]);
+       texto(fd.get('observaciones')), fechaValida(fd.get('fecha_entrega_real')) ? fd.get('fecha_entrega_real') : null, orden(fd)]);
+    if (orden(fd) && orden(fd) !== antes.orden_proveedor) await enlazarPedido(q, id);
   }, ctx.usuario.id);
   return { ok: true, mensaje: 'Pedido actualizado.' };
 });

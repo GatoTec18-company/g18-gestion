@@ -24,14 +24,14 @@ export default async function Compras({ searchParams }) {
   const empresas = ctx.empresas.filter(x => conLibro.includes(x.id));
   const vista = VISTAS.some(([k]) => k === ctx.sp.ver) ? ctx.sp.ver : 'pagar';
   const [todas, cuentas, bolsillos, categorias, pedidos, conectado] = await Promise.all([
-    sql(`select c.*, m.monto pagado, m.fecha fecha_pago, cu.nombre cuenta, b.codigo bolsillo, x.nombre empresa, p.numero pedido_numero
+    sql(`select c.*, m.monto pagado, m.fecha fecha_pago, cu.nombre cuenta, b.codigo bolsillo, x.nombre empresa, p.numero pedido_numero, cl.nombre cliente
          from compras c left join movimientos m on m.id = c.movimiento_id left join cuentas cu on cu.id = m.cuenta_id
-         left join bolsillos b on b.id = m.bolsillo_id left join empresas x on x.id = c.empresa_id left join pedidos p on p.id = c.pedido_id
+         left join bolsillos b on b.id = m.bolsillo_id left join empresas x on x.id = c.empresa_id left join pedidos p on p.id = c.pedido_id left join terceros cl on cl.id = p.cliente_id
          order by c.fecha desc, c.creado_en desc limit 300`),
     sql(`select id, empresa_id, nombre, tipo from cuentas where empresa_id = any($1) and activa order by (tipo = 'banco') desc, nombre`, [conLibro]),
     sql(`select id, empresa_id, codigo, nombre from bolsillos where empresa_id = any($1) order by orden`, [conLibro]),
     sql(`select id, empresa_id, nombre from categorias_gasto where empresa_id = any($1) and activa order by (nombre ilike 'mercanc%') desc, nombre`, [conLibro]),
-    sql(`select id, numero, producto from v_pedidos where empresa_id = any($1) and estado not in ('entregado', 'cancelado') order by numero desc`, [ctx.empresasCon('pedidos')]),
+    sql(`select id, numero, producto from v_pedidos where empresa_id = any($1) and (estado not in ('entregado', 'cancelado') or id in (select pedido_id from compras where pedido_id is not null)) order by numero desc`, [ctx.empresasCon('pedidos')]),
     sql(`select 1 from ajustes where clave = 'token_correo'`),
   ]);
   const porPagar = todas.filter(c => !c.movimiento_id && !c.pago_aparte && c.estado !== 'cancelado');
@@ -72,12 +72,12 @@ export default async function Compras({ searchParams }) {
               <article className="tarjeta-venta" key={c.id}>
                 <div className="tv-cab">
                   <div><b>{c.producto ?? 'Producto sin nombre'}</b>
-                    <div className="muted">{c.tienda}{c.numero_pedido ? ` · ${c.numero_pedido}` : ''} · {fecha(c.fecha)}{c.origen === 'manual' ? ' · a mano' : ''}</div></div>
+                    <div className="muted">{c.tienda}{c.numero_pedido ? ` · ${c.numero_pedido}` : ''} · {fecha(c.fecha)}{c.origen === 'manual' ? ' · a mano' : c.origen === 'pedido' ? ' · desde el pedido' : ''}</div></div>
                   <div style={{ textAlign: 'right' }}><b>{c.total ? cop(c.total) : '—'}</b><div><span className={`chip ${tono}`}>{txt}</span></div></div>
                 </div>
                 <div className="tv-datos">
                   {c.entrega_estimada && c.estado !== 'entregado' && <span>Llega: <b>{fecha(c.entrega_estimada)}</b></span>}
-                  {c.pedido_numero && <span>Para el pedido <b>{c.pedido_numero}</b></span>}
+                  {c.pedido_numero && <span>Para el pedido de cliente <Link href={`/pedidos/${c.pedido_id}`}><b>{c.pedido_numero}</b></Link>{c.cliente ? ` · ${c.cliente}` : ''}</span>}
                   {c.movimiento_id && <span className="pos">✓ Pagado {cop(c.pagado)} el {fecha(c.fecha_pago)} · {c.empresa} · {c.cuenta} · bolsillo {c.bolsillo}</span>}
                   {c.pago_aparte && <span className="pos">✓ Ya estaba registrada en el Libro diario</span>}
                   {c.nota && <span className="muted">{c.nota}</span>}
@@ -95,10 +95,10 @@ export default async function Compras({ searchParams }) {
                       <label>Pagó la empresa<select name="empresa_id" defaultValue={e}>{empresas.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></label>
                       <label>Cuenta / tarjeta<select name="cuenta_id" defaultValue={def(cuentas, x => x.tipo === 'banco')}><Grupos lista={cuentas} empresas={empresas} etiqueta={x => x.nombre} /></select></label>
                       <label>Bolsillo<select name="bolsillo_id" defaultValue={def(bolsillos, x => x.codigo === '75')}><Grupos lista={bolsillos} empresas={empresas} etiqueta={x => `${x.codigo} · ${x.nombre}`} /></select></label>
-                      <label>Categoría<select name="categoria_id" defaultValue={def(categorias, x => /^mercanc/i.test(x.nombre))}><Grupos lista={categorias} empresas={empresas} etiqueta={x => x.nombre} /></select></label>
+                      <label>Categoría<select name="categoria_id" defaultValue={c.pedido_id ? def(categorias, x => /pedidos de clientes/i.test(x.nombre)) : def(categorias, x => /^mercanc/i.test(x.nombre))}><Grupos lista={categorias} empresas={empresas} etiqueta={x => x.nombre} /></select></label>
                       <label>Valor pagado<input name="monto" inputMode="numeric" defaultValue={c.total ?? ''} required /></label>
                       <label>Fecha del pago<input type="date" name="fecha" defaultValue={c.fecha} required /></label>
-                      <label className="ancho">Es para un pedido de cliente (opcional)<select name="pedido_id" defaultValue="">
+                      <label className="ancho">Es para un pedido de cliente (opcional)<select name="pedido_id" defaultValue={c.pedido_id ?? ''}>
                         <option value="">No, es mercancía para la tienda</option>{pedidos.map(p => <option key={p.id} value={p.id}>{p.numero} · {p.producto}</option>)}</select></label>
                     </FormAccion>) : <span className="muted">Necesitas permiso de Libro diario para registrar el pago.</span>)}
                   {c.movimiento_id && (
