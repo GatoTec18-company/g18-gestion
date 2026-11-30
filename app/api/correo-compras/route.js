@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { transaccion, uno } from '@/lib/db';
-import { leerCorreoAmazon, ORDEN_ESTADO } from '@/lib/amazon';
+import { procesarCorreo } from '@/lib/comprasCorreo';
 import { revalidateTag } from 'next/cache';
 
 export const dynamic = 'force-dynamic';
@@ -17,7 +17,6 @@ async function claveValida(token) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-const bogota = iso => new Date(new Date(iso).getTime() - 5 * 3600e3).toISOString().slice(0, 10);
 
 export async function POST(req) {
   let datos;
@@ -30,24 +29,15 @@ export async function POST(req) {
     for (const c of correos) {
       const id = String(c.id ?? '').slice(0, 100);
       if (!id) { r.ignorados++; continue; }
-      if ((await q('select 1 from compras_correos where correo_id = $1', [id])).length) { r.repetidos++; continue; }
-      const fecha = c.fecha && !isNaN(Date.parse(c.fecha)) ? bogota(c.fecha) : new Date().toISOString().slice(0, 10);
-      const l = leerCorreoAmazon({ de: c.de, asunto: c.asunto, texto: c.texto, fecha });
-      if (!l) { r.ignorados++; await q('insert into compras_correos (correo_id, asunto) values ($1,$2)', [id, String(c.asunto ?? '').slice(0, 250)]); continue; }
-      const [ex] = await q(`select * from compras where tienda = 'Amazon' and numero_pedido = $1`, [l.numero]);
-      let compraId;
-      if (!ex) {
-        const [n] = await q(`insert into compras (numero_pedido, fecha, producto, total, estado, entrega_estimada, asunto) values ($1,$2,$3,$4,$5,$6,$7) returning id`,
-          [l.numero, fecha, l.producto, l.total, l.estado, l.entrega, l.asunto]);
-        compraId = n.id; r.nuevos++;
-      } else {
-        const estado = ex.estado === 'cancelado' || ORDEN_ESTADO[l.estado] >= ORDEN_ESTADO[ex.estado] ? (ex.estado === 'cancelado' ? ex.estado : l.estado) : ex.estado;
-        await q(`update compras set estado = $2, producto = coalesce(producto, $3), total = coalesce(total, $4),
-                   entrega_estimada = coalesce($5, entrega_estimada), asunto = $6, actualizado_en = now() where id = $1`,
-          [ex.id, estado, l.producto, l.total, l.entrega, l.asunto]);
-        compraId = ex.id; r.actualizados++;
-      }
-      await q('insert into compras_correos (correo_id, compra_id, asunto) values ($1,$2,$3)', [id, compraId, l.asunto]);
+      const de = String(c.de ?? '').slice(0, 200), asunto = String(c.asunto ?? '').slice(0, 250), texto = String(c.texto ?? '').slice(0, 30000);
+      const recibido = c.fecha && !isNaN(Date.parse(c.fecha)) ? new Date(c.fecha).toISOString() : null;
+      const [ya] = await q('select texto from compras_correos where correo_id = $1', [id]);
+      if (ya?.texto) { r.repetidos++; continue; }
+      // se guarda el correo (o se completa si antes llegó sin texto) y luego se vuelve a armar la compra
+      if (ya) await q('update compras_correos set de = $2, fecha = $3, texto = $4, asunto = $5 where correo_id = $1', [id, de, recibido, texto, asunto]);
+      else await q('insert into compras_correos (correo_id, de, fecha, texto, asunto) values ($1,$2,$3,$4,$5)', [id, de, recibido, texto, asunto]);
+      const res = await procesarCorreo(q, id);
+      r[res]++;
     }
   });
   revalidateTag('alertas');
