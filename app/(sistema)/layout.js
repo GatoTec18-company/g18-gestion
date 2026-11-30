@@ -10,41 +10,52 @@ import { cerrarSesion } from '@/servidor/sesion';
 
 export const dynamic = 'force-dynamic';
 
+// Menú por grupos. Cada opción: [ruta, nombre, permiso, ícono para la barra del celular]
 const MENU = [
-  ['/', 'Panel', 'panel'],
-  ['/alertas', 'Alertas', null],
-  ['/ventas', 'Ventas por confirmar', 'ventas_registrar'],
-  ['/cartera', 'Seguimiento de ventas', 'cartera'],
-  ['/pedidos', 'Pedidos bajo encargo', 'pedidos'],
-  ['/clientes', 'Clientes', 'clientes'],
-  ['/libro', 'Libro diario', 'libro'],
-  ['/prestamos', 'Préstamos', 'libro'],
-  ['/compras', 'Compras', 'compras'],
-  ['/proveedores', 'Proveedores', 'proveedores'],
-  ['/creditos', 'Créditos y bancos', 'creditos'],
-  ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos'],
-  ['/proyeccion', '¿Me alcanza la plata?', 'reportes'],
-  ['/reportes', 'Reportes', 'reportes'],
-  ['/cierre', 'Cierre de mes', 'cierre'],
-  ['/historial', 'Historial de cambios', 'admin'],
-  ['/configuracion', 'Configuración', 'configuracion'],
+  [null, [['/', 'Panel', 'panel', '🏠'], ['/alertas', 'Alertas', null, '🔔']]],
+  ['Ventas y clientes', [
+    ['/ventas', 'Ventas por confirmar', 'ventas_registrar', '🧾'],
+    ['/cartera', 'Seguimiento de ventas', 'cartera', '💳'],
+    ['/pedidos', 'Pedidos bajo encargo', 'pedidos', '📦'],
+    ['/clientes', 'Clientes', 'clientes', '👥']]],
+  ['Plata del día a día', [
+    ['/libro', 'Libro diario', 'libro', '📒'],
+    ['/compras', 'Compras', 'compras', '🛒'],
+    ['/prestamos', 'Préstamos', 'libro', '🤝']]],
+  ['Pagos y deudas', [
+    ['/proveedores', 'Proveedores', 'proveedores', '🏭'],
+    ['/creditos', 'Créditos y bancos', 'creditos', '🏦'],
+    ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos', '📌']]],
+  ['Análisis', [
+    ['/proyeccion', '¿Me alcanza la plata?', 'reportes', '🔮'],
+    ['/reportes', 'Reportes', 'reportes', '📊'],
+    ['/cierre', 'Cierre de mes', 'cierre', '🗓️']]],
+  ['Administración', [
+    ['/historial', 'Historial de cambios', 'admin', '🕘'],
+    ['/configuracion', 'Configuración', 'configuracion', '⚙️']]],
 ];
+// Barra de abajo en el celular: las 4 primeras que la persona pueda ver, en este orden; lo demás va en "Más"
+const BARRA = ['/', '/libro', '/pedidos', '/compras', '/ventas', '/cartera', '/clientes', '/alertas'];
 
 export default async function Sistema({ children }) {
   const ctx = await contexto();
-  const items = MENU.filter(([, , p]) => p === 'admin' ? ctx.esAdmin : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision')));
+  const ve = p => p === 'admin' ? ctx.esAdmin : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision'));
+  const grupos = MENU.map(([t, its]) => [t, its.filter(([, , p]) => ve(p))]).filter(([, its]) => its.length);
   const avisos = await alertasRapidas(ctx);
   const rojas = avisos.filter(a => a.nivel === 'rojo').length;
   let pendientes = 0;
   if (ctx.puede('revision')) {
     pendientes = (await sql(`select count(*) n from ventas where empresa_id = any($1) and revision = 'pendiente'`, [ctx.empresasCon('revision')]))[0].n;
   }
+  const contador = h => h === '/cartera' && pendientes ? pendientes : h === '/alertas' && avisos.length ? (rojas || avisos.length) : null;
+  const todas = grupos.flatMap(([, its]) => its);
+  const barra = BARRA.map(h => todas.find(x => x[0] === h)).filter(Boolean).slice(0, 4).map(([h, n, , i]) => [h, n.split(' ')[0] === '¿Me' ? 'Plata' : n.split(' ')[0], i, contador(h)]);
   return (
     <div className="app">
-      <Lateral avisos={rojas}>
+      <Lateral avisos={rojas} barra={barra}>
         <div className="marca solo-escritorio"><span className="logo">G18</span><span>Gestión</span></div>
         <SelectorEmpresa empresas={ctx.empresas} actual={ctx.empresa.id} />
-        <Navegacion items={items.map(([h, t]) => [h, t, h === '/cartera' && pendientes ? pendientes : h === '/alertas' && avisos.length ? (rojas || avisos.length) : null])} />
+        <Navegacion grupos={grupos.map(([t, its]) => [t, its.map(([h, n, , i]) => [h, n, contador(h), i])])} />
         <div className="pie">
           <Link href="/mi-cuenta" className="quien" title="Mi cuenta"><b>{ctx.usuario.nombre}</b><span>{ROLES[ctx.rol]?.t ?? ctx.rol} · Mi cuenta</span></Link>
           <form action={cerrarSesion}><button className="btn-salir">Cerrar sesión</button></form>

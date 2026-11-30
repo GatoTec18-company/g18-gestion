@@ -311,3 +311,34 @@ details > summary { cursor: pointer; color: var(--marca); font-weight: 600; font
 .esq-caja { height: 320px; }
 @keyframes brillo { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 .pasos { padding-left: 20px; display: grid; gap: 6px; }
+
+/* Menú por grupos */
+.nav { gap: 0; }
+.nav-grupo { display: flex; flex-direction: column; gap: 1px; }
+.nav-grupo + .nav-grupo { margin-top: 10px; }
+.nav-titulo { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; opacity: .55; padding: 4px 10px 3px; }
+.nav a { display: flex; align-items: center; gap: 8px; padding: 7px 10px; }
+.nav-ico { width: 18px; text-align: center; font-size: 14px; flex: none; }
+.nav-txt { flex: 1; }
+.lateral { overflow-y: auto; }
+.barra-abajo { display: none; }
+
+/* Celular: barra fija abajo con los módulos más usados y "Más" para el menú completo */
+@media (max-width: 860px) {
+  .barra-abajo { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    background: #fff; border-top: 1px solid var(--borde); padding: 6px calc(env(safe-area-inset-right) + 4px) calc(env(safe-area-inset-bottom) + 6px) calc(env(safe-area-inset-left) + 4px);
+    box-shadow: 0 -2px 10px rgba(0,0,0,.06); }
+  .barra-abajo a, .barra-abajo button { display: flex; flex-direction: column; align-items: center; gap: 2px; font: inherit; font-size: 11px; color: var(--texto-suave, #667);
+    text-decoration: none; background: none; border: 0; padding: 4px 2px; border-radius: 10px; cursor: pointer; min-height: 48px; justify-content: center; }
+  .barra-abajo .activo { color: var(--marca); font-weight: 600; background: var(--marca-claro); }
+  .ba-ico { font-size: 20px; line-height: 1; position: relative; }
+  .ba-ico .contador { position: absolute; top: -6px; right: -12px; font-size: 10px; }
+  .boton-menu { display: grid; place-items: center; text-decoration: none; }
+  .lateral.abierto .lateral-cuerpo { max-height: calc(100vh - 140px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+  .lateral { overflow: visible; }
+  .nav-titulo { padding-top: 8px; }
+  .nav a { padding: 11px 12px; }
+  .contenido { padding-bottom: calc(env(safe-area-inset-bottom) + 90px); }
+  body.menu-abierto { overflow: hidden; }
+  .app { align-content: start; }   /* la barra de arriba no se estira cuando la página es corta */
+}
