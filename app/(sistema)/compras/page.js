@@ -86,8 +86,8 @@ export default async function Compras({ searchParams }) {
                   {!c.total && !c.pago_aparte && <span className="muted">No se pudo leer el valor del correo: escríbelo al registrar el pago.</span>}
                 </div>
                 <div className="tv-acciones">
-                  {c.estado !== 'cancelado' && ctx.empresasCon('pedidos').length > 0 && (
-                    <FormAccion action={enlazarCompraPedido} boton={c.pedido_id ? 'Cambiar' : 'Enlazar'} className="mini" limpiar={false}>
+                  {!c.pedido_id && c.estado !== 'cancelado' && ctx.empresasCon('pedidos').length > 0 && (
+                    <FormAccion action={enlazarCompraPedido} boton="Enlazar" className="mini" limpiar={false}>
                       <input type="hidden" name="compra_id" value={c.id} />
                       <label>¿Es para un pedido de cliente?<select name="pedido_id" defaultValue={c.pedido_id ?? ''}>
                         <option value="">No, es mercancía para la tienda</option>{pedidos.map(p => <option key={p.id} value={p.id}>{etiquetaPedido(p)}</option>)}</select></label>
@@ -106,8 +106,7 @@ export default async function Compras({ searchParams }) {
                       <label>Categoría<select name="categoria_id" defaultValue={c.pedido_id ? def(categorias, x => /pedidos de clientes/i.test(x.nombre)) : def(categorias, x => /^mercanc/i.test(x.nombre))}><Grupos lista={categorias} empresas={empresas} etiqueta={x => x.nombre} /></select></label>
                       <label>Valor pagado<input name="monto" inputMode="numeric" defaultValue={c.total ?? ''} required /></label>
                       <label>Fecha del pago<input type="date" name="fecha" defaultValue={c.fecha} required /></label>
-                      <label className="ancho">Es para un pedido de cliente (opcional)<select name="pedido_id" defaultValue={c.pedido_id ?? ''}>
-                        <option value="">No, es mercancía para la tienda</option>{pedidos.map(p => <option key={p.id} value={p.id}>{etiquetaPedido(p)}</option>)}</select></label>
+                      <input type="hidden" name="pedido_id" value={c.pedido_id ?? ''} />
                     </FormAccion>) : <span className="muted">Necesitas permiso de Libro diario para registrar el pago.</span>)}
                   {c.movimiento_id && (
                     <FormAccion action={quitarPagoCompra} boton="Quitar pago registrado" className="mini" limpiar={false} confirmar="¿Quitar el pago? Se borra el egreso del libro.">
@@ -123,6 +122,12 @@ export default async function Compras({ searchParams }) {
                     </FormAccion>
                     {!c.movimiento_id && <FormAccion action={borrarCompra} boton="Borrar compra" className="mini" limpiar={false} confirmar="¿Borrar esta compra de la lista?">
                       <input type="hidden" name="compra_id" value={c.id} /></FormAccion>}
+                    {c.pedido_id && ctx.empresasCon('pedidos').length > 0 && (
+                      <FormAccion action={enlazarCompraPedido} boton="Cambiar pedido" className="mini" limpiar={false}>
+                        <input type="hidden" name="compra_id" value={c.id} />
+                        <label>Pedido de cliente<select name="pedido_id" defaultValue={c.pedido_id}>
+                          <option value="">No era para un pedido: es mercancía para la tienda</option>{pedidos.map(p => <option key={p.id} value={p.id}>{etiquetaPedido(p)}</option>)}</select></label>
+                      </FormAccion>)}
                     {c.asunto && <p className="muted">Correo: “{c.asunto}”</p>}
                   </details>
                 </div>
