@@ -70,6 +70,21 @@ export const marcarVariasYaRegistradas = accion('compras', async (ctx, fd) => {
   return { ok: true, mensaje: n ? `${n} compra${n === 1 ? '' : 's'} marcada${n === 1 ? '' : 's'} como ya registrada${n === 1 ? '' : 's'} en el libro.` : 'No había compras pendientes hasta esa fecha.' };
 });
 
+// Decir para qué pedido de cliente fue la compra (los vendedores crean el pedido sin el número de la tienda)
+export const enlazarCompraPedido = accion('compras', async (ctx, fd) => {
+  const id = texto(fd.get('compra_id')), pedido = texto(fd.get('pedido_id'));
+  await transaccion(async q => {
+    const [c] = await q('select pedido_id, movimiento_id from compras where id = $1', [id]);
+    exigir(c, 'Compra no encontrada.');
+    if (pedido) exigir((await q('select 1 from pedidos where id = $1 and empresa_id = any($2)', [pedido, ctx.empresasCon('pedidos')])).length, 'Pedido no encontrado.');
+    if (c.pedido_id && c.pedido_id !== pedido) await q(`update pedidos set orden_proveedor = null where id = $1 and orden_proveedor = (select numero_pedido from compras where id = $2)`, [c.pedido_id, id]);
+    await q('update compras set pedido_id = $2, actualizado_en = now() where id = $1', [id, pedido]);
+    if (c.movimiento_id) await q('update movimientos set pedido_id = $2 where id = $1', [c.movimiento_id, pedido]);
+    if (pedido) await enlazarCompra(q, id);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: pedido ? 'Listo: la compra quedó en el pedido y el pedido pasó a comprado.' : 'La compra ya no está ligada a ningún pedido.' };
+});
+
 export const quitarPagoCompra = accion('compras', async (ctx, fd) => {
   const id = texto(fd.get('compra_id'));
   await transaccion(async q => {

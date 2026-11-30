@@ -5,9 +5,10 @@ import { hoy as hoyCol } from '@/lib/fechas';
 import { cop, fecha } from '@/lib/formato';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
-import { borrarCompra, guardarCompra, marcarVariasYaRegistradas, marcarYaRegistrada, pagarCompra, quitarPagoCompra } from '@/servidor/compras';
+import { borrarCompra, enlazarCompraPedido, guardarCompra, marcarVariasYaRegistradas, marcarYaRegistrada, pagarCompra, quitarPagoCompra } from '@/servidor/compras';
 
 const ESTADO = { pedido: ['🧾 Pedido', 'gris'], enviado: ['🚚 Enviado', 'azul'], entregado: ['📦 Entregado', 'verde'], cancelado: ['✖ Cancelado', 'rojo'] };
+const etiquetaPedido = p => `${p.numero} · ${p.producto ?? ''}${p.cliente ? ` · ${p.cliente}` : ''}${p.estado === 'por_pedir' ? ' (por pedir)' : ''}`;
 const VISTAS = [['pagar', 'Por registrar pago'], ['camino', 'En camino'], ['todas', 'Todas']];
 
 function Grupos({ lista, empresas, etiqueta }) {
@@ -31,7 +32,8 @@ export default async function Compras({ searchParams }) {
     sql(`select id, empresa_id, nombre, tipo from cuentas where empresa_id = any($1) and activa order by (tipo = 'banco') desc, nombre`, [conLibro]),
     sql(`select id, empresa_id, codigo, nombre from bolsillos where empresa_id = any($1) order by orden`, [conLibro]),
     sql(`select id, empresa_id, nombre from categorias_gasto where empresa_id = any($1) and activa order by (nombre ilike 'mercanc%') desc, nombre`, [conLibro]),
-    sql(`select id, numero, producto from v_pedidos where empresa_id = any($1) and (estado not in ('entregado', 'cancelado') or id in (select pedido_id from compras where pedido_id is not null)) order by numero desc`, [ctx.empresasCon('pedidos')]),
+    sql(`select id, numero, producto, cliente, estado from v_pedidos where empresa_id = any($1) and (estado not in ('entregado', 'cancelado') or id in (select pedido_id from compras where pedido_id is not null))
+         order by (estado = 'por_pedir') desc, numero desc`, [ctx.empresasCon('pedidos')]),
     sql(`select 1 from ajustes where clave = 'token_correo'`),
   ]);
   const porPagar = todas.filter(c => !c.movimiento_id && !c.pago_aparte && c.estado !== 'cancelado');
@@ -84,6 +86,12 @@ export default async function Compras({ searchParams }) {
                   {!c.total && !c.pago_aparte && <span className="muted">No se pudo leer el valor del correo: escríbelo al registrar el pago.</span>}
                 </div>
                 <div className="tv-acciones">
+                  {c.estado !== 'cancelado' && ctx.empresasCon('pedidos').length > 0 && (
+                    <FormAccion action={enlazarCompraPedido} boton={c.pedido_id ? 'Cambiar' : 'Enlazar'} className="mini" limpiar={false}>
+                      <input type="hidden" name="compra_id" value={c.id} />
+                      <label>¿Es para un pedido de cliente?<select name="pedido_id" defaultValue={c.pedido_id ?? ''}>
+                        <option value="">No, es mercancía para la tienda</option>{pedidos.map(p => <option key={p.id} value={p.id}>{etiquetaPedido(p)}</option>)}</select></label>
+                    </FormAccion>)}
                   {!c.movimiento_id && c.estado !== 'cancelado' && (
                     <FormAccion action={marcarYaRegistrada} boton={c.pago_aparte ? 'Deshacer: no estaba en el libro' : '✓ Ya está en el libro'} className="mini" limpiar={false}
                       confirmar={c.pago_aparte ? null : '¿Esta compra ya está anotada en el Libro diario? Queda completada sin crear otro egreso.'}>
@@ -99,7 +107,7 @@ export default async function Compras({ searchParams }) {
                       <label>Valor pagado<input name="monto" inputMode="numeric" defaultValue={c.total ?? ''} required /></label>
                       <label>Fecha del pago<input type="date" name="fecha" defaultValue={c.fecha} required /></label>
                       <label className="ancho">Es para un pedido de cliente (opcional)<select name="pedido_id" defaultValue={c.pedido_id ?? ''}>
-                        <option value="">No, es mercancía para la tienda</option>{pedidos.map(p => <option key={p.id} value={p.id}>{p.numero} · {p.producto}</option>)}</select></label>
+                        <option value="">No, es mercancía para la tienda</option>{pedidos.map(p => <option key={p.id} value={p.id}>{etiquetaPedido(p)}</option>)}</select></label>
                     </FormAccion>) : <span className="muted">Necesitas permiso de Libro diario para registrar el pago.</span>)}
                   {c.movimiento_id && (
                     <FormAccion action={quitarPagoCompra} boton="Quitar pago registrado" className="mini" limpiar={false} confirmar="¿Quitar el pago? Se borra el egreso del libro.">

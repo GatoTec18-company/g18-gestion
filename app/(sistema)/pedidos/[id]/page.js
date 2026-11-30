@@ -71,7 +71,8 @@ export default async function Pedido({ params, searchParams }) {
             <label>Entregado el (si aplica)<input type="date" name="fecha_entrega_real" defaultValue={p.fecha_entrega_real ?? ''} /></label>
             <label>Proveedor<select name="proveedor_id" defaultValue={p.proveedor_id ?? ''}>
               <option value="">—</option>{proveedores.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></label>
-            <label>N° de orden en la tienda<input name="orden_proveedor" defaultValue={p.orden_proveedor ?? ''} placeholder="Ej. 112-6591727-8606631" /></label>
+            {ctx.puede('compras') ? <label>N° de orden en la tienda (opcional)<input name="orden_proveedor" defaultValue={p.orden_proveedor ?? ''} placeholder="Ej. 112-6591727-8606631" /></label>
+              : <input type="hidden" name="orden_proveedor" value={p.orden_proveedor ?? ''} />}
             <label className="ancho">Observaciones<input name="observaciones" defaultValue={p.observaciones ?? ''} /></label>
           </FormAccion>
           {compras.length > 0 ? compras.map(c => (
@@ -80,7 +81,7 @@ export default async function Pedido({ params, searchParams }) {
               {c.entrega_estimada && c.estado !== 'entregado' ? ` · llega a la tienda el ${fecha(c.entrega_estimada)}` : ''}
               {verCostos && c.total ? ` · costó ${cop(c.total)}` : ''}
               {verCostos && (c.movimiento_id || c.pago_aparte ? ' · pago registrado' : ' · falta registrar el pago en Compras')}
-            </p>)) : <p className="muted" style={{ marginTop: 10 }}>Cuando se compre, escribe el n° de orden de la tienda: el pedido avanza solo con los correos de Amazon.</p>}
+            </p>)) : <p className="muted" style={{ marginTop: 10 }}>Todavía no está ligado a una compra. Cuando se compre, se enlaza desde <b>Compras</b> y el pedido avanza solo con los correos de Amazon.</p>}
         </section>
 
         <section className="caja">

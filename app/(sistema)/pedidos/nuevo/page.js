@@ -36,13 +36,13 @@ export default async function NuevoPedido({ searchParams }) {
           <CamposCliente clientes={clientes} />
           <label>Proveedor (opcional)<select name="proveedor_id" defaultValue="">
             <option value="">—</option>{proveedores.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>
-          <label>N° de orden en la tienda<input name="orden_proveedor" placeholder="Ej. 112-6591727-8606631 (si ya se compró)" /></label>
+          {ctx.puede('compras') && <label>N° de orden en la tienda (opcional)<input name="orden_proveedor" placeholder="Solo si ya se compró" /></label>}
           <label>Abono inicial<input name="abono" inputMode="numeric" placeholder="0" /></label>
           <label>Medio del abono<select name="cuenta_id" defaultValue={cuentas.find(c => c.tipo === 'efectivo')?.id}>
             {cuentas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
           <label className="ancho">Observaciones<input name="observaciones" placeholder="Ej. Avisar a la cliente cuando llegue" /></label>
         </FormAccion>
-        <p className="muted">Si ya se compró en Amazon, eBay u otra tienda, escribe el <b>número de orden</b>: el pedido pasa solo a “Pedido”, aparece en Compras y se actualiza cuando llegan los correos de la tienda. No hay que registrarlo dos veces.</p>
+        <p className="muted">El pedido queda “Por pedir”. Cuando se compre, se enlaza desde <b>Compras</b>: pasa solo a “Pedido” y se actualiza con los correos de la tienda.</p>
         <p className="muted">El abono queda registrado en el pedido para controlar el saldo del cliente. La plata entra a la caja con el total del día en el Libro diario.</p>
       </section>
     </>
