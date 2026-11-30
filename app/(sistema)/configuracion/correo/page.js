@@ -11,15 +11,20 @@ export default async function ConfigCorreo({ searchParams }) {
   if (!ctx.esAdmin) redirect('/sin-permiso');
   const h = await headers();
   const url = `${h.get('x-forwarded-proto') ?? 'https'}://${h.get('host')}/api/correo-compras`;
-  const [ajuste, ultimos] = await Promise.all([
+  const [ajuste, ultimos, revision] = await Promise.all([
     sql(`select actualizado_en from ajustes where clave = 'token_correo'`),
     sql(`select asunto, recibido_en, compra_id is not null leido from compras_correos order by recibido_en desc limit 8`),
+    sql(`select actualizado_en, extract(epoch from now() - actualizado_en)::int / 60 minutos from ajustes where clave = 'correo_ultima_revision'`),
   ]);
+  const rev = revision[0];
   const conectado = ajuste.length > 0;
   return (
     <section className="caja">
       <h2>Compras de Amazon desde el correo</h2>
       <p>Un pequeño programa dentro de tu Gmail revisa cada 15 minutos si llegó un correo de Amazon (compra, envío o entrega) y lo manda al apartado <b>Compras</b>. Corre en tu propia cuenta: nadie más ve tu correo y solo se mandan los correos de Amazon.</p>
+      {rev && (rev.minutos <= 40
+        ? <p className="aviso ok">✓ Funcionando solo: la última revisión del correo fue hace {rev.minutos} min.</p>
+        : <p className="aviso error">El programa de Gmail no revisa hace {Math.round(rev.minutos / 60)} h. Abre script.google.com, proyecto G18 Amazon, y ejecuta <b>instalar</b> otra vez.</p>)}
       {conectado && <p className="aviso ok">Conectado desde el {new Date(ajuste[0].actualizado_en).toLocaleString('es-CO', { timeZone: 'America/Bogota' })}.</p>}
       <ConectarCorreo url={url} conectado={conectado} />
       <h3 className="subt">Cómo instalarlo (una sola vez, desde el computador)</h3>

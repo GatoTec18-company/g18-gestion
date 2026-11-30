@@ -22,6 +22,9 @@ export async function POST(req) {
   let datos;
   try { datos = await req.json(); } catch { return Response.json({ error: 'JSON no válido' }, { status: 400 }); }
   if (!(await claveValida(datos?.clave))) return Response.json({ error: 'Clave no válida' }, { status: 401 });
+  // se anota cada revisión (aunque no haya correos nuevos) para saber que el programa de Gmail sigue corriendo solo
+  await uno(`insert into ajustes (clave, valor) values ('correo_ultima_revision', now()::text)
+             on conflict (clave) do update set valor = excluded.valor, actualizado_en = now() returning 1`);
   const correos = Array.isArray(datos.correos) ? datos.correos.slice(0, 30) : [];
   const r = { recibidos: correos.length, nuevos: 0, actualizados: 0, ignorados: 0, repetidos: 0 };
 
