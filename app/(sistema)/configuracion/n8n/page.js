@@ -13,7 +13,6 @@ const EJEMPLO = `{
     "numero": "PED-012", "producto": "Pantalla HP 245 G7",
     "estado": "en_camino", "estado_texto": "Va en camino hacia nuestra tienda",
     "llega_a_tienda": "2026-12-04", "entrega_estimada": "2026-12-06",
-    "valor": 450000, "abonado": 200000, "saldo": 250000,
     "resumen": "Pedido PED-012 (Pantalla HP 245 G7): Va en camino hacia nuestra tienda. ..."
   }],
   "resumen": "texto listo para que la IA lo use en la respuesta"
@@ -29,7 +28,7 @@ export default async function ConfigN8n({ searchParams }) {
   return (
     <section className="caja">
       <h2>Asistente de WhatsApp (n8n)</h2>
-      <p>Cuando un cliente pregunta por WhatsApp “¿cómo va mi pedido?”, la IA de n8n consulta aquí con el <b>teléfono del cliente</b> y recibe sus pedidos: estado, cuándo llega, entrega estimada y saldo. No se comparten costos, ni la tienda donde se compró, ni el número de orden del proveedor.</p>
+      <p>Cuando un cliente pregunta por WhatsApp “¿cómo va mi pedido?”, la IA de n8n consulta aquí con el <b>teléfono del cliente</b> y recibe sus pedidos: si ya se pidió, si va en camino, cuándo llega y la entrega estimada. No se comparten precios, saldos, costos, ni la tienda donde se compró, ni el número de orden del proveedor.</p>
       <p className="muted">Se busca por los últimos 10 dígitos del teléfono guardado en el cliente del pedido (da igual si tiene +57, espacios o guiones). Por eso es importante que los vendedores escriban el teléfono del cliente al crear el pedido.</p>
       {conectado && <p className="aviso ok">Clave activa desde el {new Date(ajuste[0].actualizado_en).toLocaleString('es-CO', { timeZone: 'America/Bogota' })}.</p>}
       <ConectarN8n conectado={conectado} />
