@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation';
 import { sql } from '@/lib/db';
 import { requerir } from '@/lib/sesion';
 import ConectarCorreo from '@/components/formularios/ConectarCorreo';
+import FormAccion from '@/components/formularios/FormAccion';
+import { releerCorreos } from '@/servidor/correo';
 
 export default async function ConfigCorreo({ searchParams }) {
   const ctx = await requerir(searchParams, 'configuracion');
@@ -29,6 +31,10 @@ export default async function ConfigCorreo({ searchParams }) {
         <li>Google pide permiso: <b>Revisar permisos</b> → elige tu cuenta → si sale “Google no verificó esta app”, toca <b>Configuración avanzada</b> → <b>Ir a G18 Amazon</b> → <b>Permitir</b>. Es normal: la app es tuya.</li>
         <li>Listo. Trae las compras del último mes y desde ahí revisa solo cada 15 minutos. Míralas en <b>Compras</b>.</li>
       </ol>
+      <h3 className="subt">Volver a leer los correos</h3>
+      <p className="muted">Arma otra vez las compras a partir de los correos ya recibidos. Úsalo si una compra quedó mal leída. Las compras que ya tienen el pago registrado no se tocan.</p>
+      <FormAccion action={releerCorreos} boton="Volver a leer los correos" className="mini" limpiar={false}
+        confirmar="¿Volver a leer todos los correos? Las compras sin pago registrado se arman de nuevo (se pierden las correcciones hechas a mano en ellas)." />
       <h3 className="subt">Últimos correos recibidos</h3>
       {ultimos.length === 0 ? <p className="muted">Todavía no ha llegado ninguno.</p> : ultimos.map((u, i) => (
         <p key={i} className="muted" style={{ margin: '0 0 4px' }}>{new Date(u.recibido_en).toLocaleString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {u.leido ? '✓' : '— ignorado'} · {u.asunto}</p>))}
