@@ -5,7 +5,7 @@ import { hoy as hoyCol } from '@/lib/fechas';
 import { cop, fecha } from '@/lib/formato';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
-import { borrarCompra, guardarCompra, pagarCompra, quitarPagoCompra } from '@/servidor/compras';
+import { borrarCompra, guardarCompra, marcarVariasYaRegistradas, marcarYaRegistrada, pagarCompra, quitarPagoCompra } from '@/servidor/compras';
 
 const ESTADO = { pedido: ['🧾 Pedido', 'gris'], enviado: ['🚚 Enviado', 'azul'], entregado: ['📦 Entregado', 'verde'], cancelado: ['✖ Cancelado', 'rojo'] };
 const VISTAS = [['pagar', 'Por registrar pago'], ['camino', 'En camino'], ['todas', 'Todas']];
@@ -34,7 +34,7 @@ export default async function Compras({ searchParams }) {
     sql(`select id, numero, producto from v_pedidos where empresa_id = any($1) and estado not in ('entregado', 'cancelado') order by numero desc`, [ctx.empresasCon('pedidos')]),
     sql(`select 1 from ajustes where clave = 'token_correo'`),
   ]);
-  const porPagar = todas.filter(c => !c.movimiento_id && c.estado !== 'cancelado');
+  const porPagar = todas.filter(c => !c.movimiento_id && !c.pago_aparte && c.estado !== 'cancelado');
   const enCamino = todas.filter(c => ['pedido', 'enviado'].includes(c.estado));
   const lista = vista === 'pagar' ? porPagar : vista === 'camino' ? enCamino : todas;
   const def = (arr, pred) => (arr.find(x => x.empresa_id === e && pred(x)) ?? arr.find(x => x.empresa_id === e))?.id;
@@ -54,6 +54,16 @@ export default async function Compras({ searchParams }) {
 
       <div className="filtros">{VISTAS.map(([k, t]) => <Link key={k} href={`/compras?ver=${k}`} className={vista === k ? 'activo' : ''}>{t}</Link>)}</div>
 
+      {vista === 'pagar' && porPagar.length > 1 && (
+        <details className="caja" style={{ marginBottom: 12 }}>
+          <summary>¿Varias de estas ya están anotadas en el Libro diario? Márcalas todas de una vez</summary>
+          <p className="muted">Quedan completadas sin crear otro egreso (para no cobrar dos veces). Se marcan todas las pendientes hasta la fecha que elijas.</p>
+          <FormAccion action={marcarVariasYaRegistradas} boton="Marcar como ya registradas" className="mini" limpiar={false}
+            confirmar="¿Marcar como ya registradas en el libro todas las compras pendientes hasta esa fecha?">
+            <label>Hasta el <input type="date" name="hasta" defaultValue={porPagar[0]?.fecha ?? h} max={h} required /></label>
+          </FormAccion>
+        </details>)}
+
       {lista.length === 0 ? <Vacio>{vista === 'pagar' ? 'No hay compras pendientes por registrar el pago.' : 'No hay compras en esta vista.'}</Vacio> : (
         <div className="tarjetas-venta">
           {lista.map(c => {
@@ -69,11 +79,17 @@ export default async function Compras({ searchParams }) {
                   {c.entrega_estimada && c.estado !== 'entregado' && <span>Llega: <b>{fecha(c.entrega_estimada)}</b></span>}
                   {c.pedido_numero && <span>Para el pedido <b>{c.pedido_numero}</b></span>}
                   {c.movimiento_id && <span className="pos">✓ Pagado {cop(c.pagado)} el {fecha(c.fecha_pago)} · {c.empresa} · {c.cuenta} · bolsillo {c.bolsillo}</span>}
+                  {c.pago_aparte && <span className="pos">✓ Ya estaba registrada en el Libro diario</span>}
                   {c.nota && <span className="muted">{c.nota}</span>}
-                  {!c.total && <span className="muted">No se pudo leer el valor del correo: escríbelo al registrar el pago.</span>}
+                  {!c.total && !c.pago_aparte && <span className="muted">No se pudo leer el valor del correo: escríbelo al registrar el pago.</span>}
                 </div>
                 <div className="tv-acciones">
-                  {!c.movimiento_id && c.estado !== 'cancelado' && (empresas.length ? (
+                  {!c.movimiento_id && c.estado !== 'cancelado' && (
+                    <FormAccion action={marcarYaRegistrada} boton={c.pago_aparte ? 'Deshacer: no estaba en el libro' : '✓ Ya está en el libro'} className="mini" limpiar={false}
+                      confirmar={c.pago_aparte ? null : '¿Esta compra ya está anotada en el Libro diario? Queda completada sin crear otro egreso.'}>
+                      <input type="hidden" name="compra_id" value={c.id} /><input type="hidden" name="valor" value={c.pago_aparte ? 'no' : 'si'} />
+                    </FormAccion>)}
+                  {!c.movimiento_id && !c.pago_aparte && c.estado !== 'cancelado' && (empresas.length ? (
                     <FormAccion action={pagarCompra} boton="Registrar pago" className="formulario" limpiar={false}>
                       <input type="hidden" name="compra_id" value={c.id} />
                       <label>Pagó la empresa<select name="empresa_id" defaultValue={e}>{empresas.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></label>

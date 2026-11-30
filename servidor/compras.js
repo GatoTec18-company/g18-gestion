@@ -28,6 +28,7 @@ export const pagarCompra = accion('compras', async (ctx, fd) => {
     const [c] = await q('select * from compras where id = $1 for update', [id]);
     exigir(c, 'Compra no encontrada.');
     exigir(!c.movimiento_id, 'Esta compra ya tiene el pago registrado.');
+    exigir(!c.pago_aparte, 'Esta compra ya está registrada en el libro: si registras el pago aquí quedaría dos veces.');
     await deEmpresa(q, 'cuentas', cuenta, empresa, 'La cuenta');
     await deEmpresa(q, 'bolsillos', bolsillo, empresa, 'El bolsillo');
     await deEmpresa(q, 'categorias_gasto', categoria, empresa, 'La categoría');
@@ -41,6 +42,31 @@ export const pagarCompra = accion('compras', async (ctx, fd) => {
       [id, m.id, empresa, pedido, valor]);
   }, ctx.usuario.id);
   return { ok: true, mensaje: 'Pago registrado: el egreso quedó en el libro de la empresa que pagó.' };
+});
+
+// La compra ya estaba anotada en el Libro diario: se marca como completada sin crear otro egreso
+export const marcarYaRegistrada = accion('compras', async (ctx, fd) => {
+  const id = texto(fd.get('compra_id'));
+  const valor = fd.get('valor') !== 'no';
+  await transaccion(async q => {
+    const [c] = await q('select movimiento_id from compras where id = $1', [id]);
+    exigir(c, 'Compra no encontrada.');
+    exigir(!c.movimiento_id, 'Esta compra tiene un pago registrado desde aquí: quítalo primero.');
+    await q('update compras set pago_aparte = $2, actualizado_en = now() where id = $1', [id, valor]);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: valor ? 'Marcada como ya registrada en el libro.' : 'Vuelve a quedar por registrar el pago.' };
+});
+
+// Varias de una vez: todas las pendientes hasta una fecha (las que ya se anotaron en el libro antes de usar Compras)
+export const marcarVariasYaRegistradas = accion('compras', async (ctx, fd) => {
+  const hasta = fechaDe(fd, 'hasta');
+  exigir(hasta, 'Elige hasta qué fecha.');
+  let n = 0;
+  await transaccion(async q => {
+    n = (await q(`update compras set pago_aparte = true, actualizado_en = now()
+                  where movimiento_id is null and not pago_aparte and estado <> 'cancelado' and fecha <= $1 returning id`, [hasta])).length;
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: n ? `${n} compra${n === 1 ? '' : 's'} marcada${n === 1 ? '' : 's'} como ya registrada${n === 1 ? '' : 's'} en el libro.` : 'No había compras pendientes hasta esa fecha.' };
 });
 
 export const quitarPagoCompra = accion('compras', async (ctx, fd) => {
