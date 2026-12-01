@@ -68,7 +68,7 @@ export default async function Cierre({ searchParams }) {
           Sus movimientos ya no se pueden cambiar. Estos son los números guardados al cerrar.
           {ctx.esAdmin && (
             <FormAccion action={reabrirMes} boton="Reabrir mes" className="mini" limpiar={false}
-              confirmar={`¿Reabrir ${nombreMes(mes)}? Se podrán volver a cambiar sus movimientos.`}>
+              confirmar={`¿Reabrir ${nombreMes(mes)}? Se quitan los ajustes que hizo el cierre y se podrán volver a cambiar sus movimientos.`}>
               <input type="hidden" name="mes" value={mes} />
             </FormAccion>)}
         </section>
@@ -131,11 +131,12 @@ export default async function Cierre({ searchParams }) {
             <label>💵 Efectivo contado<input name="efectivo_contado" inputMode="numeric" required placeholder={`Libro: ${cop(r.saldoEfectivo)}`} /></label>
             <label>🏦 Saldo en el banco<input name="banco_contado" inputMode="numeric" required placeholder={`Libro: ${cop(r.saldoBanco)}`} /></label>
             <label>Inventario final (opcional)<input name="inventario_final" inputMode="numeric" /></label>
-            <label className="ancho">Nota<input name="nota" placeholder="Ej. diferencia por domicilio sin registrar" /></label>
+            <label className="ancho">Nota (obligatoria si la diferencia pasa de $200.000)<input name="nota" placeholder="Ej. diferencia por domicilio sin registrar" /></label>
             <label className="casilla ancho"><input type="checkbox" name="ajustar" />
               <span>Ajustar el libro al conteo <small>Si hay diferencia, se registra un ajuste el último día del mes para que el mes siguiente arranque con lo que de verdad hay.</small></span></label>
-            <label>Bolsillo del ajuste<select name="bolsillo_ajuste" defaultValue={bolsillos[bolsillos.length - 1]?.id}>
-              {bolsillos.map(b => <option key={b.id} value={b.id}>{b.codigo} · {b.nombre}</option>)}</select></label>
+            <label>Bolsillos del ajuste<select name="bolsillo_ajuste" defaultValue="">
+              <option value="">Repartir según los porcentajes (recomendado)</option>
+              {bolsillos.map(b => <option key={b.id} value={b.id}>Todo en {b.codigo} · {b.nombre}</option>)}</select></label>
           </FormAccion>
           <p className="muted">Según el libro hoy: efectivo <b>{cop(r.saldoEfectivo)}</b> · banco <b>{cop(r.saldoBanco)}</b>. El mes siguiente arranca solo con estos saldos en cada bolsillo.</p>
         </section>
