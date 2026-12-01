@@ -6,6 +6,7 @@ import { resumenMes } from '@/lib/resumenMes';
 import { cop, fecha, nombreMes } from '@/lib/formato';
 import { Encabezado, SelectorMes, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
+import CampoMonto from '@/components/formularios/CampoMonto';
 import { cerrarMes, reabrirMes } from '@/servidor/cierre';
 
 function Tabla({ filas, col, titulo }) {
@@ -128,8 +129,8 @@ export default async function Cierre({ searchParams }) {
           <FormAccion action={cerrarMes} boton={`Cerrar ${nombreMes(mes)}`} limpiar={false}
             confirmar={`¿Cerrar ${nombreMes(mes)}? Después ya no se podrán cambiar sus movimientos (solo un administrador puede reabrirlo).`}>
             <input type="hidden" name="mes" value={mes} />
-            <label>💵 Efectivo contado<input name="efectivo_contado" inputMode="numeric" required placeholder={`Libro: ${cop(r.saldoEfectivo)}`} /></label>
-            <label>🏦 Saldo en el banco<input name="banco_contado" inputMode="numeric" required placeholder={`Libro: ${cop(r.saldoBanco)}`} /></label>
+            <CampoMonto name="efectivo_contado" etiqueta="💵 Efectivo contado" libro={r.saldoEfectivo} required />
+            <CampoMonto name="banco_contado" etiqueta="🏦 Saldo en el banco" libro={r.saldoBanco} required />
             <label>Inventario final (opcional)<input name="inventario_final" inputMode="numeric" /></label>
             <label className="ancho">Nota (obligatoria si la diferencia pasa de $200.000)<input name="nota" placeholder="Ej. diferencia por domicilio sin registrar" /></label>
             <label className="casilla ancho"><input type="checkbox" name="ajustar" />
