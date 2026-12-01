@@ -5,6 +5,7 @@ import { hoy as hoyCol } from '@/lib/fechas';
 import { Encabezado } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
 import CamposCliente from '@/components/formularios/CamposCliente';
+import MedioAbono from '@/components/formularios/MedioAbono';
 import { crearPedido } from '@/servidor/pedidos';
 
 export default async function NuevoPedido({ searchParams }) {
@@ -12,10 +13,11 @@ export default async function NuevoPedido({ searchParams }) {
   const { empresa } = ctx;
   const opciones = ctx.empresas.filter(x => ctx.empresasCon('pedidos').includes(x.id));
   const e = empresa.id;
-  const [clientes, proveedores, cuentas] = await Promise.all([
+  const [clientes, proveedores, cuentas, entidades] = await Promise.all([
     sql(`select id, nombre, documento, telefono from terceros where empresa_id = $1 and es_cliente order by nombre`, [e]),
     sql(`select id, nombre from terceros where empresa_id = $1 and es_proveedor order by nombre`, [e]),
     sql(`select id, nombre, tipo from cuentas where empresa_id = $1 and activa order by tipo, nombre`, [e]),
+    sql('select id, nombre, comision from entidades_financiacion where empresa_id = $1 and activa order by nombre', [e]),
   ]);
   const hoy = hoyCol();
   return (
@@ -37,9 +39,8 @@ export default async function NuevoPedido({ searchParams }) {
           <label>Proveedor (opcional)<select name="proveedor_id" defaultValue="">
             <option value="">—</option>{proveedores.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>
           {ctx.puede('compras') && <label>N° de orden en la tienda (opcional)<input name="orden_proveedor" placeholder="Solo si ya se compró" /></label>}
-          <label>Abono inicial<input name="abono" inputMode="numeric" placeholder="0" /></label>
-          <label>Medio del abono<select name="cuenta_id" defaultValue={cuentas.find(c => c.tipo === 'efectivo')?.id}>
-            {cuentas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+          <MedioAbono cuentas={cuentas} entidades={entidades} nombreMonto="abono" etiqueta="Abono inicial" requerido={false}
+            cuentaInicial={cuentas.find(c => c.tipo === 'efectivo')?.id} />
           <label className="ancho">Observaciones<input name="observaciones" placeholder="Ej. Avisar a la cliente cuando llegue" /></label>
         </FormAccion>
         <p className="muted">El pedido queda “Por pedir”. Cuando se compre, se enlaza desde <b>Compras</b>: pasa solo a “Pedido” y se actualiza con los correos de la tienda.</p>

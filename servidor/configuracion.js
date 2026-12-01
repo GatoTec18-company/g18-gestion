@@ -106,14 +106,17 @@ export const guardarEntidad = accion('configuracion', async (ctx, fd) => {
   exigir(regla === 'sin_fecha' || valor > 0, 'Indica los días o el día del mes.');
   const corte = entero(fd.get('dia_corte'));
   exigir(corte === null || (corte >= 1 && corte <= 31), 'El día de corte debe estar entre 1 y 31.');
+  const comision = Number(String(fd.get('comision') ?? '').replace(/[^\d,.]/g, '').replace(',', '.')) || 0;
+  exigir(comision >= 0 && comision < 100, 'La comisión debe ser un porcentaje entre 0 y 99.');
   await transaccion(async q => {
     if (id) {
       await deLaEmpresa(q, 'entidades_financiacion', id, ctx.empresaId);
+      await q('update entidades_financiacion set comision = $2 where id = $1', [id, comision]);
       await q(`update entidades_financiacion set nombre=$2, regla=$3, valor=$4, dia_corte=$5, nota=$6, activa=$7 where id=$1`,
         [id, nombre, regla, regla === 'sin_fecha' ? null : valor, regla === 'dia_fijo_mes' ? corte : null, texto(fd.get('nota')), fd.get('activa') === 'on']);
     } else {
-      await q(`insert into entidades_financiacion (empresa_id, nombre, regla, valor, dia_corte, nota) values ($1,$2,$3,$4,$5,$6)`,
-        [ctx.empresaId, nombre, regla, regla === 'sin_fecha' ? null : valor, regla === 'dia_fijo_mes' ? corte : null, texto(fd.get('nota'))]);
+      await q(`insert into entidades_financiacion (empresa_id, nombre, regla, valor, dia_corte, nota, comision) values ($1,$2,$3,$4,$5,$6,$7)`,
+        [ctx.empresaId, nombre, regla, regla === 'sin_fecha' ? null : valor, regla === 'dia_fijo_mes' ? corte : null, texto(fd.get('nota')), comision]);
     }
   }, ctx.usuario.id);
   return { ok: true, mensaje: 'Entidad guardada. Las ventas nuevas usarán esta regla.' };

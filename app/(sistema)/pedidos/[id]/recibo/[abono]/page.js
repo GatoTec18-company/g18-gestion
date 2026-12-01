@@ -16,7 +16,7 @@ export default async function Recibo({ params, searchParams }) {
   const p = await uno(`select v.*, p.abonado_previo, e.nombre empresa, e.nit, e.telefono tel_empresa, e.direccion, e.ciudad, e.pie_recibo from v_pedidos v join pedidos p on p.id = v.id join empresas e on e.id = v.empresa_id
                        where v.id = $1 and v.empresa_id = any($2)`, [id, ctx.empresasCon('pedidos')]);
   if (!p) notFound();
-  const abonos = await sql(`select a.id, a.fecha, a.monto, c.nombre cuenta, c.tipo from pedido_abonos a left join cuentas c on c.id = a.cuenta_id
+  const abonos = await sql(`select a.id, a.fecha, a.monto, a.comision, coalesce(c.nombre, ef.nombre) cuenta, c.tipo, ef.nombre entidad from pedido_abonos a left join cuentas c on c.id = a.cuenta_id left join entidades_financiacion ef on ef.id = a.entidad_id
                             where a.pedido_id = $1 order by a.fecha, a.creado_en`, [id]);
   const i = abonos.findIndex(a => a.id === abono);
   if (i < 0) notFound();
@@ -25,8 +25,10 @@ export default async function Recibo({ params, searchParams }) {
   const acumulado = (p.abonado_previo ?? 0) + abonos.slice(0, i + 1).reduce((s, x) => s + x.monto, 0);
   const saldo = p.valor === null ? null : p.valor - acumulado;
   const medio = a.tipo === 'efectivo' ? 'Efectivo' : a.cuenta ?? '—';
+  // Con entidad (Addi, Sumas Pay, tarjeta…) la comisión se le cobró al cliente encima del abono
+  const conComision = a.entidad && a.comision > 0 ? `Pagado con ${a.entidad}: ${cop(a.monto + a.comision)} (incluye comisión de ${cop(a.comision)})` : null;
   const texto = [`*${p.empresa}* — Recibo de abono N° ${numero}`, `Fecha: ${fecha(a.fecha)}`, `Cliente: ${p.cliente ?? '—'}`,
-    `Pedido ${p.numero}: ${p.producto ?? ''}`, `Abono recibido: ${cop(a.monto)} (${medio})`,
+    `Pedido ${p.numero}: ${p.producto ?? ''}`, `Abono recibido: ${cop(a.monto)} (${medio})`, conComision,
     p.valor !== null && `Valor del pedido: ${cop(p.valor)}`, `Total abonado: ${cop(acumulado)}`,
     saldo !== null && (saldo > 0 ? `Saldo pendiente: ${cop(saldo)}` : 'Pedido pagado en su totalidad ✅'), p.pie_recibo || '¡Gracias por su compra!',
     p.tel_empresa && `Tel. ${p.tel_empresa}`].filter(Boolean).join('\n');
@@ -46,7 +48,7 @@ export default async function Recibo({ params, searchParams }) {
         <dl>
           <dt>Cliente</dt><dd>{p.cliente ?? '—'}{p.telefono ? ` · ${p.telefono}` : ''}</dd>
           <dt>Pedido</dt><dd>{p.numero} · {p.producto ?? ''}</dd>
-          <dt>Medio de pago</dt><dd>{medio}</dd>
+          <dt>Medio de pago</dt><dd>{medio}</dd>{conComision && <><dt>Pagado por el cliente</dt><dd>{cop(a.monto + a.comision)} (incluye comisión de {cop(a.comision)})</dd></>}
         </dl>
         <div className="recibo-monto"><span>Abono recibido</span><b>{cop(a.monto)}</b></div>
         <dl>

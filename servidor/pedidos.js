@@ -9,9 +9,27 @@ const orden = fd => texto(fd.get('orden_proveedor'))?.slice(0, 60) ?? null;
 
 const ESTADOS = ['por_pedir', 'pedido', 'en_camino', 'recibido_en_tienda', 'entregado', 'cancelado'];
 
+// Medio del abono: "c:<cuenta>" (entra a la caja) o "e:<entidad>" (lo gira Addi, Sumas Pay, tarjeta o cooperativa después).
+// Se acepta también el campo viejo cuenta_id.
+function medioAbono(fd) {
+  const m = String(fd.get('medio') ?? '');
+  if (m.startsWith('e:')) return { entidad: m.slice(2) || null, cuenta: null };
+  if (m.startsWith('c:')) return { cuenta: m.slice(2) || null, entidad: null };
+  return { cuenta: texto(fd.get('cuenta_id')), entidad: null };
+}
+
 // Abono del cliente: registro de control; solo mueve la caja si la empresa lo tiene activado.
-async function registrarAbono(q, ctx, pedido, { fecha, valor, cuenta, cliente }) {
+// Con entidad: la comisión se le cobra al cliente encima (al pedido se le abona el valor completo) y no mueve la caja.
+async function registrarAbono(q, ctx, pedido, { fecha, valor, cuenta, entidad, cliente }) {
   if (cuenta) await deLaEmpresa(q, 'cuentas', cuenta, ctx.empresaId);
+  if (entidad) {
+    const [en] = await q('select id, comision from entidades_financiacion where id = $1 and empresa_id = $2 and activa', [entidad, ctx.empresaId]);
+    exigir(en, 'Esa entidad no está activa en esta empresa.');
+    await q(`insert into pedido_abonos (pedido_id, fecha, monto, entidad_id, comision, fecha_estimada_pago, registrado_por)
+             values ($1,$2,$3,$4,$5,fecha_estimada_pago($4,$2::date),$6)`,
+      [pedido.id, fecha, valor, en.id, Math.round(valor * Number(en.comision) / 100), ctx.usuario.id]);
+    return;
+  }
   const [a] = await q(`insert into pedido_abonos (pedido_id, fecha, monto, cuenta_id, registrado_por) values ($1,$2,$3,$4,$5) returning id`,
     [pedido.id, fecha, valor, cuenta, ctx.usuario.id]);
   const [e] = await q('select ventas_mueven_caja from empresas where id = $1', [ctx.empresaId]);
@@ -59,7 +77,7 @@ const crearPedidoInterno = accion('pedidos', async (ctx, fd) => {
     // Con el número de orden de la tienda queda como comprado y aparece en Compras (o se enlaza con la que llegó del correo)
     await enlazarPedido(q, p.id);
     // El abono queda con el medio (cuenta) de la empresa activa
-    if (abono > 0) await registrarAbono(q, ctx, p, { fecha, valor: abono, cuenta: texto(fd.get('cuenta_id')), cliente });
+    if (abono > 0) await registrarAbono(q, ctx, p, { fecha, valor: abono, ...medioAbono(fd), cliente });
     return p.id;
   }, ctx.usuario.id);
   return { ok: true, mensaje: 'Pedido creado.', id };
@@ -109,7 +127,7 @@ export const abonarPedido = accion('pedidos', async (ctx, fd) => {
   exigir(p.saldo === null || valor <= p.saldo + 0.5, `El saldo del pedido es ${Number(p.saldo).toLocaleString('es-CO')}.`);
   await transaccion(async q => {
     const [{ cliente_id }] = await q('select cliente_id from pedidos where id = $1', [p.id]);
-    await registrarAbono(q, ctx, p, { fecha: fd.get('fecha'), valor, cuenta: texto(fd.get('cuenta_id')), cliente: cliente_id });
+    await registrarAbono(q, ctx, p, { fecha: fd.get('fecha'), valor, ...medioAbono(fd), cliente: cliente_id });
   }, ctx.usuario.id);
   return { ok: true, mensaje: 'Abono registrado.' };
 });
