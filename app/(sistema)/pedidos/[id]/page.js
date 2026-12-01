@@ -26,7 +26,8 @@ export default async function Pedido({ params, searchParams }) {
     sql('select id, descripcion, cantidad, precio_venta from pedido_items where pedido_id = $1 order by descripcion', [id]),
     sql(`select a.fecha, 'Abono del cliente' || case when a.comision > 0 then ' (+ comisión $' || replace(to_char(a.comision, 'FM999,999,999'), ',', '.') || ' a cargo del cliente)' else '' end concepto,
                 a.monto, 'entra' sentido,
-                coalesce(c.nombre, ef.nombre || coalesce(' · llega ~' || to_char(a.fecha_estimada_pago, 'DD/MM'), '')) cuenta, m.nombre quien, a.creado_en, a.id abono_id, null::uuid mov_id
+                coalesce(c.nombre, ef.nombre || case when a.recibido_en is not null then ' · ✓ llegó el ' || to_char(a.recibido_en, 'DD/MM')
+                  else coalesce(' · llega ~' || to_char(a.fecha_estimada_pago, 'DD/MM'), ' · por llegar') end) cuenta, m.nombre quien, a.creado_en, a.id abono_id, null::uuid mov_id
          from pedido_abonos a left join cuentas c on c.id = a.cuenta_id left join entidades_financiacion ef on ef.id = a.entidad_id left join lateral (select nombre from miembros where user_id = a.registrado_por limit 1) m on true
          where a.pedido_id = $1
          union all

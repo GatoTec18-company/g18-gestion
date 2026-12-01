@@ -166,3 +166,40 @@ export const anularAbono = accion('pedidos', async (ctx, fd) => {
   }, ctx.usuario.id);
   return { ok: true, mensaje: 'Abono anulado.' };
 });
+
+// La entidad (Addi, Sumas Pay, tarjeta, cooperativa) giró la plata de un abono de pedido
+export const registrarCobroAbono = accion('cartera', async (ctx, fd) => {
+  const id = texto(fd.get('abono_id'));
+  const valor = monto(fd.get('monto'));
+  exigir(fechaValida(fd.get('fecha')), 'Indica la fecha en que llegó.');
+  exigir(valor > 0, 'El monto debe ser mayor que cero.');
+  const cuenta = texto(fd.get('cuenta_id'));
+  await transaccion(async q => {
+    const [a] = await q(`select a.*, p.empresa_id, p.numero, p.cliente_id, ef.nombre entidad from pedido_abonos a join pedidos p on p.id = a.pedido_id
+                         join entidades_financiacion ef on ef.id = a.entidad_id where a.id = $1`, [id]);
+    exigir(a && ctx.empresasCon('cartera').includes(a.empresa_id), 'No se encontró el abono.');
+    exigir(!a.recibido_en, 'Ese abono ya está marcado como recibido.');
+    if (cuenta) await deLaEmpresa(q, 'cuentas', cuenta, a.empresa_id);
+    let mov = null;
+    const [e] = await q('select ventas_mueven_caja from empresas where id = $1', [a.empresa_id]);
+    if (e.ventas_mueven_caja && cuenta) {
+      [mov] = await q(`insert into movimientos (empresa_id, fecha, tipo, cuenta_id, monto, concepto, pedido_id, tercero_id)
+                       values ($1,$2,'ingreso',$3,$4,$5,$6,$7) returning id`,
+        [a.empresa_id, fd.get('fecha'), cuenta, valor, `Pago ${a.entidad} · abono ${a.numero}`, a.pedido_id, a.cliente_id]);
+    }
+    await q(`update pedido_abonos set recibido_en = $2, recibido_monto = $3, recibido_cuenta_id = $4, cobro_movimiento_id = $5 where id = $1`,
+      [id, fd.get('fecha'), valor, cuenta, mov?.id ?? null]);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: 'Listo: quedó registrado que la entidad giró la plata.' };
+});
+
+export const anularCobroAbono = accion('cartera', async (ctx, fd) => {
+  const id = texto(fd.get('abono_id'));
+  await transaccion(async q => {
+    const [a] = await q(`select a.cobro_movimiento_id, p.empresa_id from pedido_abonos a join pedidos p on p.id = a.pedido_id where a.id = $1`, [id]);
+    exigir(a && ctx.empresasCon('cartera').includes(a.empresa_id), 'No se encontró el abono.');
+    await q(`update pedido_abonos set recibido_en = null, recibido_monto = null, recibido_cuenta_id = null, cobro_movimiento_id = null where id = $1`, [id]);
+    if (a.cobro_movimiento_id) await q('delete from movimientos where id = $1', [a.cobro_movimiento_id]);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: 'Se quitó: el abono vuelve a quedar pendiente de que la entidad gire la plata.' };
+});
