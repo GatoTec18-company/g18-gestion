@@ -3,15 +3,19 @@ import { requerir } from '@/lib/sesion';
 import { mesActual } from '@/lib/fechas';
 import { nombreMes } from '@/lib/formato';
 import FormAccion from '@/components/formularios/FormAccion';
-import { guardarEmpresa } from '@/servidor/configuracion';
+import { guardarEmpresa, guardarMetaConjunta } from '@/servidor/configuracion';
+import { metaConjunta, veTodasLasEmpresas } from '@/lib/metaConjunta';
+import { cop } from '@/lib/formato';
 
 export default async function ConfigEmpresa({ searchParams }) {
-  const { empresa, usuario } = await requerir(searchParams, 'configuracion');
+  const ctx = await requerir(searchParams, 'configuracion');
+  const { empresa, usuario } = ctx;
   const esAdmin = usuario.empresas.every(x => x.rol === 'admin');
   const mes = mesActual();
-  const [e, meta] = await Promise.all([
+  const [e, conjunta, veTodas] = await Promise.all([
     uno('select nombre, nit, ventas_mueven_caja, telefono, direccion, ciudad, pie_recibo from empresas where id = $1', [empresa.id]),
-    uno('select meta_ventas from metas_mes where empresa_id = $1 and mes = $2', [empresa.id, `${mes}-01`]),
+    metaConjunta(`${mes}-01`),
+    veTodasLasEmpresas(ctx, 'configuracion'),
   ]);
   return (
     <section className="caja">
@@ -23,8 +27,6 @@ export default async function ConfigEmpresa({ searchParams }) {
         <label>Dirección<input name="direccion" defaultValue={e.direccion ?? ''} /></label>
         <label>Ciudad<input name="ciudad" defaultValue={e.ciudad ?? ''} /></label>
         <label className="ancho">Mensaje al pie del recibo<input name="pie_recibo" defaultValue={e.pie_recibo ?? ''} maxLength={200} placeholder="Ej. Garantía según condiciones del fabricante. ¡Gracias por su compra!" /></label>
-        <input type="hidden" name="mes" value={mes} />
-        <label>Meta de ventas de {nombreMes(mes)}<input name="meta_ventas" inputMode="numeric" defaultValue={meta?.meta_ventas ?? ''} placeholder="Ej. 50000000" /></label>
         <label className="casilla ancho" style={{ flexDirection: 'row' }}>
           <input type="checkbox" name="ventas_mueven_caja" defaultChecked={e.ventas_mueven_caja} />
           <span>Las ventas, abonos y cobros que registra el personal entran a la caja
@@ -32,6 +34,16 @@ export default async function ConfigEmpresa({ searchParams }) {
               Actívalo solo si dejas de registrar el total del día, para no sumar dos veces.</small></span>
         </label>
       </FormAccion>
+      {veTodas && <>
+        <h3 className="subt">Meta de ventas conjunta (las dos empresas)</h3>
+        <p className="muted">Una sola meta para G18 y Gatotec juntas: se compara contra la suma de lo que venden las dos.
+          {conjunta.meta ? ` Este mes (${nombreMes(mes)}): ${cop(conjunta.ventas)} de ${cop(conjunta.meta)} · ${Math.round(conjunta.ventas / conjunta.meta * 100)} %.` : ` ${nombreMes(mes)} todavía no tiene meta.`}</p>
+        <FormAccion action={guardarMetaConjunta} boton="Guardar meta" limpiar={false}>
+          <label>Mes<input type="month" name="mes" defaultValue={mes} required /></label>
+          <label>Meta conjunta<input name="meta_ventas" inputMode="numeric" defaultValue={conjunta.meta ?? ''} placeholder="Ej. 150000000" /></label>
+        </FormAccion>
+        <p className="muted">Para cambiar la meta de otro mes, elige el mes y escribe el valor. Déjala vacía para quitarla.</p>
+      </>}
       {esAdmin && <>
         <h3 className="subt">Respaldo de los datos</h3>
         <p className="muted">Descarga una copia de todo (las dos empresas) para guardarla en tu computador o en Drive. No incluye contraseñas.

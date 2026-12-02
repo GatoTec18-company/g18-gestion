@@ -2,6 +2,7 @@ import Link from 'next/link';
 import Acciones from '@/components/ui/Acciones';
 import { sql, uno } from '@/lib/db';
 import { requerir } from '@/lib/sesion';
+import { veTodasLasEmpresas } from '@/lib/metaConjunta';
 import { resumenMes } from '@/lib/resumenMes';
 import { cop, fecha, nombreMes } from '@/lib/formato';
 import { Encabezado, SelectorMes, Vacio } from '@/components/ui/Comunes';
@@ -37,6 +38,7 @@ function Bolsillos({ bolsillos }) {
 export default async function Cierre({ searchParams }) {
   const ctx = await requerir(searchParams, 'cierre');
   const { empresa, mes, mesInicio } = ctx;
+  const veTodas = await veTodasLasEmpresas(ctx, 'cierre');
   const e = empresa.id;
   const [cierre, historico, bolsillos] = await Promise.all([
     uno(`select c.*, coalesce(m.nombre, '—') quien from cierres_mes c left join lateral (select nombre from miembros where user_id = c.cerrado_por limit 1) m on true
@@ -81,7 +83,8 @@ export default async function Cierre({ searchParams }) {
         <div className="kpi"><div className="et">Egresos</div><div className="va">{cop(r.egresos)}</div></div>
         <div className="kpi"><div className="et">Flujo neto</div><div className={`va ${r.flujo < 0 ? 'neg' : 'pos'}`}>{cop(r.flujo)}</div></div>
         <div className="kpi"><div className="et">Saldo real (caja + banco)</div><div className={`va ${r.saldoReal < 0 ? 'neg' : ''}`}>{cop(r.saldoReal)}</div></div>
-        {r.meta && <div className="kpi"><div className="et">Meta</div><div className="va">{Math.round(r.ventas / r.meta * 100)} %</div><div className="de">de {cop(r.meta)}</div></div>}
+        {r.metaConjunta && veTodas ? <div className="kpi"><div className="et">Meta conjunta (las dos empresas)</div><div className="va">{Math.round(r.ventasConjuntas / r.metaConjunta * 100)} %</div><div className="de">{cop(r.ventasConjuntas)} de {cop(r.metaConjunta)}</div></div>
+          : r.meta ? <div className="kpi"><div className="et">Meta</div><div className="va">{Math.round(r.ventas / r.meta * 100)} %</div><div className="de">de {cop(r.meta)}</div></div> : null}
       </section>
 
       <div className="dos">

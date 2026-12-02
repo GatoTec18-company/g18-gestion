@@ -6,6 +6,7 @@ import { cop, nombreMes } from '@/lib/formato';
 import { Encabezado, SelectorMes } from '@/components/ui/Comunes';
 import ListaAlertas from '@/components/ui/ListaAlertas';
 import { alertasRapidas } from '@/lib/alertas';
+import { metaConjunta, veTodasLasEmpresas } from '@/lib/metaConjunta';
 
 const TIPO_GASTO = {
   proveedores: 'Proveedores', inversion: 'Inversión', gasto_fijo: 'Gasto fijo', gasto_variable: 'Gasto variable',
@@ -16,9 +17,10 @@ export default async function Panel({ searchParams }) {
   const ctx = await requerir(searchParams, 'panel');
   const { empresa, mes, mesInicio } = ctx;
   const e = empresa.id;
-  const [r, meta, saldo, bols, gastos, dias, ped, cxc, gf] = await Promise.all([
+  const [r, conjunta, veTodas, saldo, bols, gastos, dias, ped, cxc, gf] = await Promise.all([
     uno('select * from v_resumen_mes where empresa_id = $1 and mes = $2', [e, mesInicio]),
-    uno('select meta_ventas from metas_mes where empresa_id = $1 and mes = $2', [e, mesInicio]),
+    metaConjunta(mesInicio),
+    veTodasLasEmpresas(ctx, 'panel'),
     uno(`select coalesce(sum(case tipo when 'ingreso' then monto else -monto end), 0) saldo from movimientos
          where empresa_id = $1 and fecha < ($2::date + interval '1 month')`, [e, mesInicio]),
     sql(`select b.codigo, b.nombre, b.porcentaje,
@@ -51,7 +53,8 @@ export default async function Panel({ searchParams }) {
 
   const avisos = await alertasRapidas(ctx);
   const ventas = r?.ventas_caja ?? 0, egresos = r?.egresos ?? 0;
-  const pctMeta = meta ? ventas / meta.meta_ventas : null;
+  const meta = veTodas ? conjunta.meta : null;
+  const pctMeta = meta ? conjunta.ventas / meta : null;
   const totalGastos = gastos.reduce((s, g) => s + g.monto, 0);
   const maxDia = Math.max(1, ...dias.map(d => d.total));
   const diasCon = dias.filter(d => d.total > 0).length;
@@ -74,10 +77,11 @@ export default async function Panel({ searchParams }) {
           <div className="de">Ventas − egresos</div></div>
         <div className="kpi"><div className="et">Saldo real (caja + bancos)</div><div className={`va ${saldo.saldo < 0 ? 'neg' : ''}`}>{cop(saldo.saldo)}</div>
           <div className="de">Al cierre del mes</div></div>
-        <div className="kpi"><div className="et">Meta de ventas</div>
+        {veTodas && <div className="kpi"><div className="et">Meta conjunta (las dos empresas)</div>
           <div className="va">{pctMeta === null ? '—' : `${Math.round(pctMeta * 100)} %`}</div>
-          <div className="de">{meta ? `de ${cop(meta.meta_ventas)}` : 'Sin meta para este mes'}</div>
-          {pctMeta !== null && <div className="barra"><div style={{ width: `${Math.min(100, pctMeta * 100)}%` }} /></div>}</div>
+          <div className="de">{meta ? `${cop(conjunta.ventas)} de ${cop(meta)}` : 'Sin meta para este mes'}</div>
+          {pctMeta !== null && <div className="barra"><div style={{ width: `${Math.min(100, pctMeta * 100)}%` }} /></div>}
+          {meta && <div className="de">{conjunta.porEmpresa.map(x => `${x.nombre.split(' ')[0]} ${cop(x.ventas)}`).join(' · ')}</div>}</div>}
       </section>
 
       <div className="grilla">

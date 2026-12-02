@@ -12,19 +12,27 @@ const permisosDe = fd => Object.fromEntries(MODULOS.map(m => [m.k, fd.get(`perm_
 export const guardarEmpresa = accion('configuracion', async (ctx, fd) => {
   const nombre = texto(fd.get('nombre'));
   exigir(nombre, 'Escribe el nombre de la empresa.');
-  const meta = monto(fd.get('meta_ventas'));
-  const mes = texto(fd.get('mes'));
   await transaccion(async q => {
     await q(`update empresas set nombre = $2, nit = $3, ventas_mueven_caja = $4, telefono = $5, direccion = $6, ciudad = $7, pie_recibo = $8 where id = $1`,
       [ctx.empresaId, nombre, texto(fd.get('nit')), fd.get('ventas_mueven_caja') === 'on', texto(fd.get('telefono')),
        texto(fd.get('direccion')), texto(fd.get('ciudad')), texto(fd.get('pie_recibo'))?.slice(0, 200) ?? null]);
-    if (mes && /^\d{4}-\d{2}$/.test(mes)) {
-      if (meta > 0) await q(`insert into metas_mes (empresa_id, mes, meta_ventas) values ($1, $2, $3)
-                             on conflict (empresa_id, mes) do update set meta_ventas = excluded.meta_ventas`, [ctx.empresaId, `${mes}-01`, meta]);
-      else await q('delete from metas_mes where empresa_id = $1 and mes = $2', [ctx.empresaId, `${mes}-01`]);
-    }
   }, ctx.usuario.id);
   return { ok: true, mensaje: 'Datos de la empresa guardados.' };
+});
+
+// ---------------- Meta de ventas conjunta (las dos empresas) ----------------
+export const guardarMetaConjunta = accion('configuracion', async (ctx, fd) => {
+  const mes = texto(fd.get('mes'));
+  exigir(mes && /^\d{4}-\d{2}$/.test(mes), 'Elige el mes de la meta.');
+  const meta = monto(fd.get('meta_ventas'));
+  await transaccion(async q => {
+    const [{ n }] = await q('select count(*)::int n from empresas');
+    exigir(ctx.empresasCon('configuracion').length >= n, 'La meta conjunta la cambia alguien con acceso a Configuración en las dos empresas.');
+    if (meta > 0) await q(`insert into metas_conjuntas (mes, meta_ventas) values ($1, $2)
+                           on conflict (mes) do update set meta_ventas = excluded.meta_ventas`, [`${mes}-01`, meta]);
+    else await q('delete from metas_conjuntas where mes = $1', [`${mes}-01`]);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: meta > 0 ? 'Meta conjunta guardada.' : 'Meta conjunta quitada para ese mes.' };
 });
 
 // ---------------- Usuarios (solo administradores) ----------------
