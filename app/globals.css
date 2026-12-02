@@ -82,6 +82,9 @@ td.prod { min-width: 200px; }
 .usuario-fila > summary { cursor: pointer; list-style: none; color: var(--texto); font-weight: 400; font-size: 14px; }
 .lista-config { display: grid; gap: 8px; }
 .lista-config > form { padding: 8px; border-radius: 10px; background: var(--fondo); }
+.fila-proveedor { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; padding: 8px; border-radius: 10px; background: var(--fondo); }
+.fila-proveedor > form:first-child { flex: 1 1 320px; }
+.borrar .btn { background: #c0392b; }
 .etiqueta-rol { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--marca-claro); color: var(--marca); font-weight: 600; }
 
 .contenido { padding: 24px 28px 48px; max-width: 1280px; width: 100%; min-width: 0; }

@@ -12,11 +12,12 @@ import { anularFactura, crearFactura } from '@/servidor/proveedores';
 const DESTINO = { mercancia: 'Mercancía para vender', pedido_cliente: 'Pedido de cliente', activos: 'Equipos / activos', saldo_inicial: 'Saldo que se debía', otro: 'Otro' };
 
 export default async function Proveedores({ searchParams }) {
-  const { empresa, sp } = await requerir(searchParams, 'proveedores');
+  const { empresa, sp, puede } = await requerir(searchParams, 'proveedores');
   const e = empresa.id;
   const hoy = hoyCol();
   const [provs, facturas, pagos, sinProv, lista, adjuntos] = await Promise.all([
-    sql(`select * from v_estado_proveedores where empresa_id = $1 and (facturado > 0 or pagado > 0 or cupo_credito > 0) order by saldo desc, nombre`, [e]),
+    sql(`select * from v_estado_proveedores where empresa_id = $1 and (facturado > 0 or pagado > 0 or cupo_credito > 0)
+         and proveedor_id not in (select id from terceros where proveedor_archivado) order by saldo desc, nombre`, [e]),
     // Facturas con lo pendiente de cada una: los pagos se aplican a las más antiguas primero
     sql(`with f as (
            select f.*, sum(f.monto) over (partition by f.proveedor_id order by f.fecha, f.creado_en) acumulado
@@ -32,7 +33,7 @@ export default async function Proveedores({ searchParams }) {
     sql(`select m.id, m.fecha, m.concepto, m.monto from movimientos m join categorias_gasto cg on cg.id = m.categoria_id
          where m.empresa_id = $1 and m.tipo = 'egreso' and m.tercero_id is null and cg.tipo = 'proveedores'
          order by m.fecha desc`, [e]),
-    sql(`select id, nombre from terceros where empresa_id = $1 and es_proveedor order by nombre`, [e]),
+    sql(`select id, nombre from terceros where empresa_id = $1 and es_proveedor and not proveedor_archivado order by nombre`, [e]),
     sql(`select c.id, c.nombre, c.tipo, c.factura_id from comprobantes c join facturas_proveedor f on f.id = c.factura_id where f.empresa_id = $1 order by c.creado_en`, [e]),
   ]);
   const estado = f => f.pendiente <= 0 ? 'Pagada' : f.fecha_vencimiento && f.fecha_vencimiento < hoy ? 'Vencida'
@@ -45,6 +46,7 @@ export default async function Proveedores({ searchParams }) {
   return (
     <>
       <Encabezado titulo="Proveedores" sub={`${empresa.nombre} · lo que se debe, lo que se paga y el cupo`}>
+        {puede('configuracion') && <Link href="/configuracion/proveedores" className="btn-sec btn-link">Agregar o eliminar proveedores</Link>}
         <Acciones excel="/api/exportar?tipo=proveedores" />
       </Encabezado>
 

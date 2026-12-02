@@ -15,7 +15,7 @@ export default async function NuevoPedido({ searchParams }) {
   const e = empresa.id;
   const [clientes, proveedores, cuentas, entidades] = await Promise.all([
     sql(`select id, nombre, documento, telefono from terceros where empresa_id = $1 and es_cliente order by nombre`, [e]),
-    sql(`select id, nombre from terceros where empresa_id = $1 and es_proveedor order by nombre`, [e]),
+    sql(`select id, nombre from terceros where empresa_id = $1 and es_proveedor and not proveedor_archivado order by nombre`, [e]),
     sql(`select id, nombre, tipo from cuentas where empresa_id = $1 and activa order by tipo, nombre`, [e]),
     sql('select id, nombre, comision from entidades_financiacion where empresa_id = $1 and activa order by nombre', [e]),
   ]);

@@ -34,7 +34,7 @@ export const pagarCompra = accion('compras', async (ctx, fd) => {
     await deEmpresa(q, 'bolsillos', bolsillo, empresa, 'El bolsillo');
     await deEmpresa(q, 'categorias_gasto', categoria, empresa, 'La categoría');
     if (pedido) exigir((await q('select 1 from pedidos where id = $1 and empresa_id = any($2)', [pedido, ctx.empresasCon('pedidos')])).length, 'Pedido no encontrado.');
-    const [prov] = await q(`select id from terceros where empresa_id = $1 and es_proveedor and lower(nombre) = lower($2) limit 1`, [empresa, c.tienda]);
+    const [prov] = await q(`select id from terceros where empresa_id = $1 and es_proveedor and lower(nombre) = lower($2) order by proveedor_archivado limit 1`, [empresa, c.tienda]);
     const concepto = `${c.tienda}${c.numero_pedido ? ` ${c.numero_pedido}` : ''}${c.producto ? `: ${c.producto}` : ''}`.slice(0, 200);
     const [m] = await q(`insert into movimientos (empresa_id, fecha, tipo, cuenta_id, monto, concepto, categoria_id, bolsillo_id, tercero_id, pedido_id)
                          values ($1,$2,'egreso',$3,$4,$5,$6,$7,$8,$9) returning id`,

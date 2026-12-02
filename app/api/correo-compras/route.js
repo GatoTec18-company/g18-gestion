@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { transaccion, uno } from '@/lib/db';
 import { procesarCorreo } from '@/lib/comprasCorreo';
 import { revalidateTag } from 'next/cache';
+import { after } from 'next/server';
+import { revisarAvisos } from '@/lib/push';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,5 +46,7 @@ export async function POST(req) {
     }
   });
   revalidateTag('alertas');
+  // aprovecha que el programa de Gmail llama cada 15 minutos para mandar los avisos nuevos al teléfono
+  after(() => revisarAvisos().catch(e => console.error('avisos', e?.message)));
   return Response.json(r);
 }

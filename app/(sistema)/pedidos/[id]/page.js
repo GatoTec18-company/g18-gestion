@@ -35,8 +35,8 @@ export default async function Pedido({ params, searchParams }) {
          join cuentas c on c.id = mv.cuenta_id left join lateral (select nombre from miembros where user_id = mv.creado_por limit 1) m on true
          where mv.pedido_id = $1 and mv.tipo = 'egreso' and $2
          order by 1, 7`, [id, verCostos]),
-    sql('select id, nombre from terceros where empresa_id = $1 and es_proveedor order by nombre', [p.empresa_id]),
-    sql('select id, nombre from terceros where empresa_id = $1 and es_proveedor order by nombre', [e]),
+    sql('select id, nombre from terceros where empresa_id = $1 and es_proveedor and not proveedor_archivado order by nombre', [p.empresa_id]),
+    sql('select id, nombre from terceros where empresa_id = $1 and es_proveedor and not proveedor_archivado order by nombre', [e]),
     sql('select id, nombre, tipo from cuentas where empresa_id = $1 and activa order by tipo, nombre', [e]),
     verCostos ? sql('select id, codigo, nombre from bolsillos where empresa_id = $1 order by orden', [e]) : [],
     sql('select id, nombre, tipo from comprobantes where pedido_id = $1 order by creado_en', [id]),

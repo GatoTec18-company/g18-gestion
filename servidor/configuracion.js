@@ -198,8 +198,35 @@ export const guardarProveedor = accion('configuracion', async (ctx, fd) => {
   await transaccion(async q => {
     if (id) {
       await deLaEmpresa(q, 'terceros', id, ctx.empresaId);
-      await q('update terceros set nombre=$2, documento=$3, telefono=$4, cupo_credito=$5, banco=$6, numero_cuenta=$7, es_proveedor=true where id=$1', [id, ...datos]);
+      await q('update terceros set nombre=$2, documento=$3, telefono=$4, cupo_credito=$5, banco=$6, numero_cuenta=$7, es_proveedor=true, proveedor_archivado=false where id=$1', [id, ...datos]);
     } else await q('insert into terceros (empresa_id, nombre, documento, telefono, cupo_credito, banco, numero_cuenta, es_proveedor) values ($1,$2,$3,$4,$5,$6,$7,true)', [ctx.empresaId, ...datos]);
   }, ctx.usuario.id);
   return { ok: true, mensaje: 'Proveedor guardado.' };
+});
+
+// Quitar un proveedor. Si nunca se usó, se borra. Si tiene facturas, pagos o pedidos, se quita de las listas
+// pero su historial queda (los pagos viejos siguen mostrando su nombre). No se deja quitar si todavía se le debe.
+export const eliminarProveedor = accion('configuracion', async (ctx, fd) => {
+  const id = texto(fd.get('id'));
+  let mensaje;
+  await transaccion(async q => {
+    await deLaEmpresa(q, 'terceros', id, ctx.empresaId);
+    const [t] = await q(`select t.nombre, t.es_cliente, s.saldo,
+        (select count(*) from facturas_proveedor where proveedor_id = t.id) + (select count(*) from movimientos where tercero_id = t.id)
+        + (select count(*) from pedidos where proveedor_id = t.id or cliente_id = t.id) + (select count(*) from ventas where cliente_id = t.id)
+        + (select count(*) from gastos_fijos where tercero_id = t.id) usos
+      from terceros t left join v_estado_proveedores s on s.proveedor_id = t.id where t.id = $1`, [id]);
+    exigir(!(Number(t.saldo) > 0), `A ${t.nombre} todavía se le deben $${Math.round(t.saldo).toLocaleString('es-CO')}. Paga o anula sus facturas antes de quitarlo.`);
+    if (t.es_cliente) {
+      await q('update terceros set es_proveedor = false where id = $1', [id]);
+      mensaje = `${t.nombre} ya no aparece como proveedor (sigue como cliente).`;
+    } else if (Number(t.usos) > 0) {
+      await q('update terceros set proveedor_archivado = true where id = $1', [id]);
+      mensaje = `${t.nombre} se quitó de la lista de proveedores. Sus pagos y facturas anteriores se conservan en el historial.`;
+    } else {
+      await q('delete from terceros where id = $1', [id]);
+      mensaje = `${t.nombre} se eliminó.`;
+    }
+  }, ctx.usuario.id);
+  return { ok: true, mensaje };
 });
