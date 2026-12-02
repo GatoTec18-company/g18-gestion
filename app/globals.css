@@ -345,3 +345,8 @@ details > summary { cursor: pointer; color: var(--marca); font-weight: 600; font
   body.menu-abierto { overflow: hidden; }
   .app { align-content: start; }   /* la barra de arriba no se estira cuando la página es corta */
 }
+
+/* Pedido cancelado */
+.aviso-cancelado { border-left: 4px solid #c0392b; }
+.cancelar-pedido summary { cursor: pointer; }
+.cancelar-pedido[open] summary { margin-bottom: 12px; }

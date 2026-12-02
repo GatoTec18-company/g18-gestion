@@ -4,6 +4,7 @@ import { transaccion, uno } from '@/lib/db';
 import { clienteId, fechaValida, monto, texto } from '@/lib/entrada';
 import { accion, deLaEmpresa, empresaElegida, empresaPermitida, exigir } from './comun';
 import { enlazarPedido } from '@/lib/enlaceCompras';
+import { MOTIVOS_CANCELACION } from '@/lib/cancelacion';
 
 const orden = fd => texto(fd.get('orden_proveedor'))?.slice(0, 60) ?? null;
 
@@ -87,11 +88,13 @@ export const actualizarPedido = accion('pedidos', async (ctx, fd) => {
   const id = texto(fd.get('pedido_id'));
   const estado = texto(fd.get('estado'));
   exigir(ESTADOS.includes(estado), 'Estado no válido.');
+  exigir(estado !== 'cancelado', 'Para cancelar el pedido usa el botón “Cancelar pedido” (pide el motivo y qué pasa con lo abonado).');
   await transaccion(async q => {
     const empresa = await empresaPermitida(q, 'pedidos', id, ctx, 'pedidos');
     const prov = texto(fd.get('proveedor_id'));
     if (prov) await deLaEmpresa(q, 'terceros', prov, empresa);
-    const [antes] = await q('select orden_proveedor from pedidos where id = $1', [id]);
+    const [antes] = await q('select orden_proveedor, estado from pedidos where id = $1', [id]);
+    exigir(antes.estado !== 'cancelado', 'El pedido está cancelado. Para seguir con él, primero toca “Reactivar pedido”.');
     await q(`update pedidos set estado = $2::estado_pedido, fecha_estimada = $3, proveedor_id = $4, observaciones = $5,
                fecha_entrega_real = case when $2::estado_pedido = 'entregado'
                  then coalesce($6::date, fecha_entrega_real, current_date) else null end, orden_proveedor = $7
@@ -202,4 +205,72 @@ export const anularCobroAbono = accion('cartera', async (ctx, fd) => {
     if (a.cobro_movimiento_id) await q('delete from movimientos where id = $1', [a.cobro_movimiento_id]);
   }, ctx.usuario.id);
   return { ok: true, mensaje: 'Se quitó: el abono vuelve a quedar pendiente de que la entidad gire la plata.' };
+});
+
+// ---------------- Cancelar pedido ----------------
+
+// Cancela el pedido con su motivo. Con lo abonado: se le devuelve (sale de la caja como egreso),
+// queda como saldo a favor del cliente, o la tienda se lo queda.
+export const cancelarPedido = accion('pedidos', async (ctx, fd) => {
+  const id = texto(fd.get('pedido_id'));
+  const motivo = texto(fd.get('motivo'));
+  exigir(MOTIVOS_CANCELACION[motivo], 'Elige el motivo de la cancelación.');
+  const nota = texto(fd.get('nota'))?.slice(0, 300) ?? null;
+  exigir(motivo !== 'otro' || nota, 'Escribe cuál fue el motivo.');
+  let mensaje = 'Pedido cancelado.';
+  await transaccion(async q => {
+    await empresaPermitida(q, 'pedidos', id, ctx, 'pedidos');
+    const [p] = await q('select v.numero, v.estado, v.abonado, p.cliente_id from v_pedidos v join pedidos p on p.id = v.id where v.id = $1', [id]);
+    exigir(p.estado !== 'cancelado', 'Ese pedido ya está cancelado.');
+    exigir(p.estado !== 'entregado', 'Ese pedido ya se entregó: no se puede cancelar.');
+    const abonado = Number(p.abonado) || 0;
+    let destino = 'sin_abonos', devuelto = null, mov = null;
+    if (abonado > 0) {
+      destino = texto(fd.get('destino'));
+      exigir(['devuelto', 'saldo_favor', 'retenido'].includes(destino), `El cliente abonó $${abonado.toLocaleString('es-CO')}: elige qué pasa con esa plata.`);
+      if (destino === 'devuelto') {
+        exigir(ctx.puede('libro'), 'Registrar una devolución saca plata de la caja: la debe hacer alguien con permiso del Libro diario.');
+        devuelto = monto(fd.get('monto'));
+        exigir(devuelto > 0 && devuelto <= abonado + 0.5, `Lo devuelto debe ser mayor que cero y máximo $${abonado.toLocaleString('es-CO')}.`);
+        exigir(fechaValida(fd.get('fecha')), 'Falta la fecha de la devolución.');
+        const cuenta = texto(fd.get('cuenta_id'));
+        exigir(cuenta, 'Elige de qué cuenta sale la devolución.');
+        await deLaEmpresa(q, 'cuentas', cuenta, ctx.empresaId);
+        const bolsillo = texto(fd.get('bolsillo_id'));
+        exigir(bolsillo, 'Elige de qué bolsillo sale la devolución.');
+        await deLaEmpresa(q, 'bolsillos', bolsillo, ctx.empresaId);
+        await q(`insert into categorias_gasto (empresa_id, nombre, tipo, guia) values ($1, 'Devoluciones a clientes', 'otros', 'Plata que se le devuelve a un cliente por un pedido cancelado')
+                 on conflict (empresa_id, nombre) do nothing`, [ctx.empresaId]);
+        const [cat] = await q(`select id from categorias_gasto where empresa_id = $1 and nombre = 'Devoluciones a clientes'`, [ctx.empresaId]);
+        // sin pedido_id: si no, contaría como costo del pedido. Queda ligado por devolucion_movimiento_id.
+        [mov] = await q(`insert into movimientos (empresa_id, fecha, tipo, cuenta_id, monto, concepto, categoria_id, bolsillo_id, tercero_id)
+                         values ($1,$2,'egreso',$3,$4,$5,$6,$7,$8) returning id`,
+          [ctx.empresaId, fd.get('fecha'), cuenta, devuelto, `Devolución al cliente · ${p.numero} cancelado`, cat.id, bolsillo, p.cliente_id]);
+        mensaje = `Pedido cancelado. La devolución de $${devuelto.toLocaleString('es-CO')} quedó en el Libro diario.`;
+      } else if (destino === 'saldo_favor') mensaje = `Pedido cancelado. Los $${abonado.toLocaleString('es-CO')} quedan como saldo a favor del cliente.`;
+      else mensaje = `Pedido cancelado. La tienda se queda con los $${abonado.toLocaleString('es-CO')} abonados.`;
+    }
+    await q(`update pedidos set estado = 'cancelado', motivo_cancelacion = $2, nota_cancelacion = $3, cancelado_en = current_date, cancelado_por = $4,
+               abonos_cancelacion = $5, devuelto = $6, devolucion_movimiento_id = $7, fecha_entrega_real = null where id = $1`,
+      [id, motivo, nota, ctx.usuario.id, destino, devuelto, mov?.id ?? null]);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje };
+});
+
+// Deshacer la cancelación (se canceló por error o el cliente volvió). Si hubo devolución, se borra del libro.
+export const reactivarPedido = accion('pedidos', async (ctx, fd) => {
+  const id = texto(fd.get('pedido_id'));
+  await transaccion(async q => {
+    await empresaPermitida(q, 'pedidos', id, ctx, 'pedidos');
+    const [p] = await q('select estado, devolucion_movimiento_id from pedidos where id = $1', [id]);
+    exigir(p.estado === 'cancelado', 'Ese pedido no está cancelado.');
+    if (p.devolucion_movimiento_id) {
+      exigir(ctx.puede('libro'), 'Este pedido tiene una devolución en el Libro diario: lo debe reactivar alguien con permiso del Libro diario.');
+      await q('update pedidos set devolucion_movimiento_id = null where id = $1', [id]);
+      await q('delete from movimientos where id = $1', [p.devolucion_movimiento_id]);
+    }
+    await q(`update pedidos set estado = 'por_pedir', motivo_cancelacion = null, nota_cancelacion = null, cancelado_en = null, cancelado_por = null,
+               abonos_cancelacion = null, devuelto = null where id = $1`, [id]);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: 'El pedido volvió a quedar activo (Por pedir). Cámbiale el estado si ya iba más adelante.' };
 });

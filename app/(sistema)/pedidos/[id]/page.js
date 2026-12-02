@@ -9,7 +9,9 @@ import { cop, fecha } from '@/lib/formato';
 import { Chip, Encabezado, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
 import MedioAbono from '@/components/formularios/MedioAbono';
-import { abonarPedido, actualizarPedido, anularAbono, guardarItem, pagarProveedorPedido } from '@/servidor/pedidos';
+import { abonarPedido, actualizarPedido, anularAbono, guardarItem, pagarProveedorPedido, reactivarPedido } from '@/servidor/pedidos';
+import CancelarPedido from '@/components/formularios/CancelarPedido';
+import { MOTIVOS_CANCELACION } from '@/lib/cancelacion';
 
 const COMPRA = { pedido: '🧾 pedido hecho', enviado: '🚚 enviado', entregado: '📦 llegó a la tienda', cancelado: '✖ cancelado' };
 const ESTADOS = [['por_pedir', 'Por pedir'], ['pedido', 'Pedido'], ['en_camino', 'En camino'], ['recibido_en_tienda', 'Recibido en tienda'], ['entregado', 'Entregado'], ['cancelado', 'Cancelado']];
@@ -20,7 +22,9 @@ export default async function Pedido({ params, searchParams }) {
   const verCostos = ctx.puede('pedidos_costos');
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const e = ctx.empresa.id;  // la plata (abonos y pagos) se registra en la empresa activa
-  const p = await uno('select v.*, p.proveedor_id, p.abonado_previo, p.orden_proveedor from v_pedidos v join pedidos p on p.id = v.id where v.id = $1 and v.empresa_id = any($2)', [id, ctx.empresasCon('pedidos')]);
+  const p = await uno(`select v.*, p.proveedor_id, p.abonado_previo, p.orden_proveedor, p.motivo_cancelacion, p.nota_cancelacion, p.cancelado_en,
+      p.abonos_cancelacion, p.devuelto, (select nombre from miembros where user_id = p.cancelado_por limit 1) cancelado_por_nombre
+    from v_pedidos v join pedidos p on p.id = v.id where v.id = $1 and v.empresa_id = any($2)`, [id, ctx.empresasCon('pedidos')]);
   if (!p) notFound();
   const [items, historial, proveedores, proveedoresActiva, cuentas, bolsillos, adjuntos, compras, entidades] = await Promise.all([
     sql('select id, descripcion, cantidad, precio_venta from pedido_items where pedido_id = $1 order by descripcion', [id]),
@@ -33,12 +37,12 @@ export default async function Pedido({ params, searchParams }) {
          union all
          select mv.fecha, mv.concepto, mv.monto, 'sale', c.nombre, m.nombre, mv.creado_en, null, mv.id from movimientos mv
          join cuentas c on c.id = mv.cuenta_id left join lateral (select nombre from miembros where user_id = mv.creado_por limit 1) m on true
-         where mv.pedido_id = $1 and mv.tipo = 'egreso' and $2
+         where (mv.pedido_id = $1 and mv.tipo = 'egreso' and $2) or mv.id = (select devolucion_movimiento_id from pedidos where id = $1)
          order by 1, 7`, [id, verCostos]),
     sql('select id, nombre from terceros where empresa_id = $1 and es_proveedor and not proveedor_archivado order by nombre', [p.empresa_id]),
     sql('select id, nombre from terceros where empresa_id = $1 and es_proveedor and not proveedor_archivado order by nombre', [e]),
     sql('select id, nombre, tipo from cuentas where empresa_id = $1 and activa order by tipo, nombre', [e]),
-    verCostos ? sql('select id, codigo, nombre from bolsillos where empresa_id = $1 order by orden', [e]) : [],
+    verCostos || ctx.puede('libro') ? sql('select id, codigo, nombre from bolsillos where empresa_id = $1 order by orden', [e]) : [],
     sql('select id, nombre, tipo from comprobantes where pedido_id = $1 order by creado_en', [id]),
     sql(`select tienda, numero_pedido, estado, total, entrega_estimada, movimiento_id, pago_aparte from compras where pedido_id = $1 order by fecha`, [id]),
     sql('select id, nombre, comision from entidades_financiacion where empresa_id = $1 and activa order by nombre', [e]),
@@ -46,6 +50,10 @@ export default async function Pedido({ params, searchParams }) {
   const hoyCol = hoy();
   const efectivo = cuentas.find(c => c.tipo === 'efectivo')?.id;
   const banco = cuentas.find(c => c.tipo === 'banco')?.id;
+  const cancelado = p.estado === 'cancelado';
+  const compraActiva = compras.find(c => c.estado !== 'cancelado')?.tienda;
+  const DESTINO_ABONOS = { devuelto: `se le devolvieron ${cop(p.devuelto)}`, saldo_favor: `los ${cop(p.abonado)} abonados quedaron como saldo a favor del cliente`,
+    retenido: `la tienda se quedó con los ${cop(p.abonado)} abonados`, sin_abonos: 'no había abonos' };
 
   return (
     <>
@@ -66,12 +74,23 @@ export default async function Pedido({ params, searchParams }) {
         </>}
       </section>
 
-      <div className="dos">
+      {cancelado && (
+        <section className="caja aviso-cancelado">
+          <h2>✖ Pedido cancelado {p.cancelado_en && <small>el {fecha(p.cancelado_en)}{p.cancelado_por_nombre ? ` por ${p.cancelado_por_nombre}` : ''}</small>}</h2>
+          <p style={{ margin: '0 0 6px' }}><b>Motivo:</b> {MOTIVOS_CANCELACION[p.motivo_cancelacion] ?? 'sin motivo registrado'}{p.nota_cancelacion ? ` · ${p.nota_cancelacion}` : ''}</p>
+          {p.abonos_cancelacion && <p style={{ margin: '0 0 10px' }}><b>Abonos:</b> {DESTINO_ABONOS[p.abonos_cancelacion]}.</p>}
+          <FormAccion action={reactivarPedido} boton="Reactivar pedido" className="mini" limpiar={false}
+            confirmar={`¿Reactivar el pedido? Vuelve a quedar abierto como “Por pedir”.${p.abonos_cancelacion === 'devuelto' ? ' La devolución registrada se borra del Libro diario.' : ''}`}>
+            <input type="hidden" name="pedido_id" value={p.id} />
+          </FormAccion>
+        </section>)}
+
+      {!cancelado && <div className="dos">
         <section className="caja">
           <h2>Estado y entrega</h2>
           <FormAccion action={actualizarPedido} boton="Guardar cambios" limpiar={false}>
             <input type="hidden" name="pedido_id" value={p.id} />
-            <label>Estado<select name="estado" defaultValue={p.estado}>{ESTADOS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+            <label>Estado<select name="estado" defaultValue={p.estado}>{ESTADOS.filter(([v]) => v !== 'cancelado').map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
             <label>Entrega estimada<input type="date" name="fecha_estimada" defaultValue={p.fecha_estimada ?? ''} /></label>
             <label>Entregado el (si aplica)<input type="date" name="fecha_entrega_real" defaultValue={p.fecha_entrega_real ?? ''} /></label>
             <label>Proveedor<select name="proveedor_id" defaultValue={p.proveedor_id ?? ''}>
@@ -108,9 +127,9 @@ export default async function Pedido({ params, searchParams }) {
             </FormAccion>
           </details>
         </section>
-      </div>
+      </div>}
 
-      <div className="dos">
+      {!cancelado && <div className="dos">
         <section className="caja">
           <h2>Registrar abono del cliente</h2>
           <FormAccion action={abonarPedido} boton="Registrar abono">
@@ -135,7 +154,15 @@ export default async function Pedido({ params, searchParams }) {
             <p className="muted">Sale de la caja de <b>{ctx.empresa.nombre}</b>: queda en el Libro diario como egreso “Pedidos de clientes”, ligado a este pedido.</p>
           </section>
         )}
-      </div>
+      </div>}
+
+      {!cancelado && p.estado !== 'entregado' && (
+        <details className="caja cancelar-pedido">
+          <summary><b>✖ Cancelar pedido</b> <span className="muted">· no se consiguió el producto, el cliente se arrepintió…</span></summary>
+          <CancelarPedido pedido={p.id} abonado={Number(p.abonado) || 0} puedeDevolver={ctx.puede('libro')} cuentas={cuentas} bolsillos={bolsillos}
+            cuentaInicial={efectivo} hoy={hoyCol} compraActiva={compraActiva} />
+          <p className="muted">La devolución sale de la caja de <b>{ctx.empresa.nombre}</b> y queda en el Libro diario como “Devoluciones a clientes”. Si te equivocas, puedes reactivar el pedido.</p>
+        </details>)}
 
       <section className="caja">
         <h2>Avisar al cliente por WhatsApp</h2>

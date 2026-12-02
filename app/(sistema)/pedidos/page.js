@@ -7,7 +7,7 @@ import { cop, fecha } from '@/lib/formato';
 import { Chip, Encabezado, Vacio } from '@/components/ui/Comunes';
 
 const ESTADOS = { por_pedir: 'Por pedir', pedido: 'Pedido', en_camino: 'En camino', recibido_en_tienda: 'Recibido en tienda', entregado: 'Entregado', cancelado: 'Cancelado' };
-const FILTROS = [['abiertos', 'Abiertos'], ['todos', 'Todos'], ['entregado', 'Entregados']];
+const FILTROS = [['abiertos', 'Abiertos'], ['todos', 'Todos'], ['entregado', 'Entregados'], ['cancelado', 'Cancelados']];
 
 export default async function Pedidos({ searchParams }) {
   const ctx = await requerir(searchParams, 'pedidos');
@@ -17,7 +17,8 @@ export default async function Pedidos({ searchParams }) {
   const varias = ids.length > 1;
   const filtro = FILTROS.some(([v]) => v === sp.ver) ? sp.ver : 'abiertos';
   const todos = await sql(`select * from v_pedidos where empresa_id = any($1) order by numero desc`, [ids]);
-  const lista = todos.filter(p => filtro === 'todos' || (filtro === 'entregado' ? p.estado === 'entregado' : !['entregado', 'cancelado'].includes(p.estado)));
+  const lista = todos.filter(p => filtro === 'todos' || (filtro === 'entregado' || filtro === 'cancelado' ? p.estado === filtro : !['entregado', 'cancelado'].includes(p.estado)));
+  const vigentes = todos.filter(p => p.estado !== 'cancelado');   // los cancelados no suman en valor, abonado ni saldo
   const cuenta = a => todos.filter(p => p.alerta === a).length;
   const porEstado = Object.keys(ESTADOS).map(k => [ESTADOS[k], todos.filter(p => p.estado === k).length]);
 
@@ -30,10 +31,10 @@ export default async function Pedidos({ searchParams }) {
       <section className="kpis">
         <div className="kpi"><div className="et">Pedidos</div><div className="va">{todos.length}</div>
           <div className="de">{porEstado.filter(([, n]) => n).map(([e, n]) => `${e} ${n}`).join(' · ')}</div></div>
-        <div className="kpi"><div className="et">Valor total</div><div className="va">{cop(todos.reduce((s, p) => s + (p.valor ?? 0), 0))}</div></div>
-        <div className="kpi"><div className="et">Abonado</div><div className="va">{cop(todos.reduce((s, p) => s + p.abonado, 0))}</div></div>
-        <div className="kpi"><div className="et">Saldo por cobrar</div><div className="va">{cop(todos.reduce((s, p) => s + (p.saldo ?? 0), 0))}</div>
-          <div className="de">{todos.filter(p => p.saldo > 0).length} pedidos con saldo</div></div>
+        <div className="kpi"><div className="et">Valor total</div><div className="va">{cop(vigentes.reduce((s, p) => s + (p.valor ?? 0), 0))}</div></div>
+        <div className="kpi"><div className="et">Abonado</div><div className="va">{cop(vigentes.reduce((s, p) => s + p.abonado, 0))}</div></div>
+        <div className="kpi"><div className="et">Saldo por cobrar</div><div className="va">{cop(vigentes.reduce((s, p) => s + (p.saldo ?? 0), 0))}</div>
+          <div className="de">{vigentes.filter(p => p.saldo > 0).length} pedidos con saldo</div></div>
         <div className="kpi"><div className="et">Requieren atención</div><div className="va">{cuenta('ATRASADO') + cuenta('FALTA VALOR')}</div>
           <div className="de">{cuenta('ATRASADO')} atrasados · {cuenta('FALTA VALOR')} sin valor</div></div>
       </section>
