@@ -16,10 +16,15 @@ function CamposCredito({ c = {} }) {
     <label>Banco o entidad<input name="entidad" defaultValue={c.entidad ?? ''} required placeholder="Ej. Banco Agrario" /></label>
     <label>Tipo<select name="tipo" defaultValue={c.tipo ?? 'credito'}>{Object.entries(TIPO).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
     <label>Descripción<input name="descripcion" defaultValue={c.descripcion ?? ''} placeholder="Ej. Crédito de libre inversión" /></label>
-    <label>Lo que se debía<input name="saldo_inicial" defaultValue={c.saldo_inicial ?? ''} inputMode="numeric" required /></label>
+    <label>Lo que se debía<input name="saldo_inicial" defaultValue={c.saldo_inicial ?? ''} inputMode="numeric" required placeholder="Saldo pendiente ese día" /></label>
     <label>A la fecha<input type="date" name="fecha_inicial" defaultValue={c.fecha_inicial ?? ''} required /></label>
-    <label>Cuota mensual<input name="cuota" defaultValue={c.cuota ?? ''} inputMode="numeric" /></label>
-    <label>Día de pago<input name="dia_pago" defaultValue={c.dia_pago ?? ''} inputMode="numeric" /></label>
+    <label>Cuota mensual<input name="cuota" defaultValue={c.cuota ?? ''} inputMode="numeric" placeholder="Opcional" /></label>
+    <label>Día de pago<input name="dia_pago" defaultValue={c.dia_pago ?? ''} inputMode="numeric" placeholder="Ej. 15" /></label>
+    <p className="muted ancho" style={{ margin: 0 }}>
+      <b>Lo que se debía</b> es el saldo pendiente en la fecha de <b>A la fecha</b> (no lo que prestaron al principio): desde ese día la app lleva la cuenta.
+      Ej. sacaron $20.000.000 hace un año y hoy deben $12.500.000 → pones $12.500.000 y la fecha de hoy. Si el crédito empieza hoy, pones el valor completo.
+      Registra en el Libro diario solo los pagos <b>después</b> de esa fecha (los de antes ya están descontados).
+      <b> Cuota mensual</b> y <b>día de pago</b> (el día del mes en que vence) sirven para avisar si la cuota del mes está pendiente.</p>
   </>;
 }
 
