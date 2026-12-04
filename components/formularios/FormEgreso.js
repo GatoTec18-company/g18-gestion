@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { crearMovimiento } from '@/servidor/libro';
 import useEnvio from './useEnvio';
 import { comprimirCampo } from '@/lib/comprimir';
+import CampoPagoCredito from './CampoPagoCredito';
 
 const prepararFoto = fd => comprimirCampo(fd, 'comprobante');
 
@@ -37,9 +38,7 @@ export default function FormEgreso({ hoy, cuentas, bolsillos, categorias, provee
             <label>Gasto fijo<select name="gasto_fijo_id" defaultValue="">
               <option value="">—</option>
               {gastosFijos.map(g => <option key={g.id} value={g.id}>{g.concepto}</option>)}</select></label>
-            {creditos.length > 0 && <label>Pago de crédito / banco<select name="credito_id" defaultValue="">
-              <option value="">—</option>
-              {creditos.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>}
+            {creditos.length > 0 && <CampoPagoCredito creditos={creditos} />}
           </div>
         </details>
         <label className="ancho">📎 Foto o PDF del comprobante (opcional)<input type="file" name="comprobante" accept="image/*,application/pdf" /></label>

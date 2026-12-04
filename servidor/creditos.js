@@ -18,15 +18,20 @@ export const guardarCredito = accion('creditos', async (ctx, fd) => {
   exigir(saldo !== null && saldo >= 0, 'Escribe cuánto se debía.');
   exigir(fechaValida(fd.get('fecha_inicial')), 'Escribe la fecha de ese saldo.');
   exigir(dia === null || (dia >= 1 && dia <= 31), 'El día de pago debe estar entre 1 y 31.');
-  const datos = [entidad, tipo, texto(fd.get('descripcion')), saldo, fd.get('fecha_inicial'), monto(fd.get('cuota')), dia];
+  const tasa = texto(fd.get('tasa')) === null ? null : Number(String(fd.get('tasa')).replace(',', '.'));
+  exigir(tasa === null || (Number.isFinite(tasa) && tasa >= 0 && tasa < 100), 'La tasa de interés debe ser un porcentaje, por ejemplo 2,1.');
+  const periodo = tasa === null ? null : (fd.get('tasa_periodo') === 'anual' ? 'anual' : 'mensual');
+  const datos = [entidad, tipo, texto(fd.get('descripcion')), saldo, fd.get('fecha_inicial'), monto(fd.get('cuota')), dia,
+    fd.get('cuota_variable') === 'on', tasa, periodo];
   await transaccion(async q => {
     if (id) {
       await deLaEmpresa(q, 'creditos', id, ctx.empresaId);
-      await q(`update creditos set entidad=$2, tipo=$3, descripcion=$4, saldo_inicial=$5, fecha_inicial=$6, cuota=$7, dia_pago=$8, activo=$9 where id=$1`,
+      await q(`update creditos set entidad=$2, tipo=$3, descripcion=$4, saldo_inicial=$5, fecha_inicial=$6, cuota=$7, dia_pago=$8,
+                 cuota_variable=$9, tasa=$10, tasa_periodo=$11, activo=$12 where id=$1`,
         [id, ...datos, fd.get('activo') === 'on']);
     } else {
-      await q(`insert into creditos (empresa_id, entidad, tipo, descripcion, saldo_inicial, fecha_inicial, cuota, dia_pago)
-               values ($1,$2,$3,$4,$5,$6,$7,$8)`, [ctx.empresaId, ...datos]);
+      await q(`insert into creditos (empresa_id, entidad, tipo, descripcion, saldo_inicial, fecha_inicial, cuota, dia_pago, cuota_variable, tasa, tasa_periodo)
+               values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [ctx.empresaId, ...datos]);
     }
   }, ctx.usuario.id);
   return { ok: true, mensaje: id ? 'Crédito actualizado.' : 'Crédito registrado.' };

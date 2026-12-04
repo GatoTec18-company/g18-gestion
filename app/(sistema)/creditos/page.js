@@ -20,11 +20,17 @@ function CamposCredito({ c = {} }) {
     <label>A la fecha<input type="date" name="fecha_inicial" defaultValue={c.fecha_inicial ?? ''} required /></label>
     <label>Cuota mensual<input name="cuota" defaultValue={c.cuota ?? ''} inputMode="numeric" placeholder="Opcional" /></label>
     <label>Día de pago<input name="dia_pago" defaultValue={c.dia_pago ?? ''} inputMode="numeric" placeholder="Ej. 15" /></label>
+    <label>Tasa de interés (opcional)<input name="tasa" defaultValue={c.tasa ?? ''} inputMode="decimal" placeholder="Ej. 2,1" /></label>
+    <label>La tasa es<select name="tasa_periodo" defaultValue={c.tasa_periodo ?? 'mensual'}>
+      <option value="mensual">% mensual</option><option value="anual">% efectivo anual (E.A.)</option></select></label>
+    <label className="casilla ancho" style={{ flexDirection: 'row' }}><input type="checkbox" name="cuota_variable" defaultChecked={c.cuota_variable} />
+      <span>La cuota cambia cada mes<small>La cuota de arriba es aproximada (ej. unos $700.000): el mes queda al día con cualquier pago, aunque sea $695.000.</small></span></label>
     <p className="muted ancho" style={{ margin: 0 }}>
       <b>Lo que se debía</b> es el saldo pendiente en la fecha de <b>A la fecha</b> (no lo que prestaron al principio): desde ese día la app lleva la cuenta.
       Ej. sacaron $20.000.000 hace un año y hoy deben $12.500.000 → pones $12.500.000 y la fecha de hoy. Si el crédito empieza hoy, pones el valor completo.
       Registra en el Libro diario solo los pagos <b>después</b> de esa fecha (los de antes ya están descontados).
-      <b> Cuota mensual</b> y <b>día de pago</b> (el día del mes en que vence) sirven para avisar si la cuota del mes está pendiente.</p>
+      <b> Cuota mensual</b> y <b>día de pago</b> (el día del mes en que vence) sirven para avisar si la cuota del mes está pendiente.
+      Con la <b>tasa</b>, al registrar un pago la app sugiere cuánto fue interés.</p>
   </>;
 }
 
@@ -34,11 +40,13 @@ export default async function Creditos({ searchParams }) {
   const hoy = hoyCol();
   const [creditos, pagosMes, cargos, pagos] = await Promise.all([
     sql(`select * from v_creditos where empresa_id = $1 order by activo desc, saldo desc`, [e]),
-    sql(`select credito_id, sum(monto) pagado from movimientos where empresa_id = $1 and credito_id is not null and tipo = 'egreso'
-         and date_trunc('month', fecha) = $2::date group by 1`, [e, mesInicio]),
+    // los pagos pueden salir de cualquiera de las dos empresas
+    sql(`select m.credito_id, sum(m.monto) pagado from movimientos m join creditos cr on cr.id = m.credito_id
+         where cr.empresa_id = $1 and m.tipo = 'egreso' and date_trunc('month', m.fecha) = $2::date group by 1`, [e, mesInicio]),
     sql(`select g.*, cr.entidad from credito_cargos g join creditos cr on cr.id = g.credito_id where cr.empresa_id = $1 order by g.fecha desc limit 40`, [e]),
-    sql(`select m.id, m.fecha, m.concepto, m.monto, cr.entidad from movimientos m join creditos cr on cr.id = m.credito_id
-         where m.empresa_id = $1 and m.tipo = 'egreso' order by m.fecha desc limit 40`, [e]),
+    sql(`select m.id, m.fecha, m.concepto, m.monto, m.interes, cr.entidad, m.empresa_id <> cr.empresa_id otra, split_part(em.nombre, ' ', 1) pago_desde
+         from movimientos m join creditos cr on cr.id = m.credito_id join empresas em on em.id = m.empresa_id
+         where cr.empresa_id = $1 and m.tipo = 'egreso' order by m.fecha desc limit 40`, [e]),
   ]);
   const pagadoMes = id => pagosMes.find(p => p.credito_id === id)?.pagado ?? 0;
   const activos = creditos.filter(c => c.activo);
@@ -64,7 +72,7 @@ export default async function Creditos({ searchParams }) {
         <h2>Créditos</h2>
         {creditos.length === 0 ? <Vacio>Todavía no hay créditos registrados. Agrega abajo el primero (por ejemplo, el del Banco Agrario).</Vacio> : (
           <div className="tabla-cont"><table className="tarjetas">
-            <thead><tr><th>Entidad</th><th>Tipo</th><th className="n">Debía</th><th className="n">+ Cargos</th><th className="n">− Pagado</th>
+            <thead><tr><th>Entidad</th><th>Tipo</th><th className="n">Debía</th><th className="n">+ Cargos</th><th className="n">− Capital pagado</th>
               <th className="n">Saldo</th><th className="n">Cuota</th><th>Paga el</th><th className="n">Pagado este mes</th></tr></thead>
             <tbody>{creditos.map(c => {
               const pm = pagadoMes(c.id);
@@ -74,16 +82,18 @@ export default async function Creditos({ searchParams }) {
                   <td className="t-tit"><b>{c.entidad}</b>{c.descripcion && <div className="muted">{c.descripcion}</div>}</td>
                   <td className="muted">{TIPO[c.tipo]}</td>
                   <td className="n" data-label="Debía">{cop(c.saldo_inicial)}<div className="muted">{fecha(c.fecha_inicial)}</div></td>
-                  <td className="n" data-label="+ Cargos">{cop(c.cargos)}</td><td className="n" data-label="− Pagado">{cop(c.pagado)}</td>
+                  <td className="n" data-label="+ Cargos">{cop(c.cargos)}</td><td className="n" data-label="− Capital">{cop(c.pagado)}{c.intereses > 0 && <div className="muted">+ {cop(c.intereses)} intereses</div>}</td>
                   <td className={`n t-mon ${c.saldo > 0 ? 'neg' : ''}`}><b>{cop(c.saldo)}</b></td>
-                  <td className="n" data-label="Cuota">{cop(c.cuota)}</td>
+                  <td className="n" data-label="Cuota">{c.cuota_variable && c.cuota ? '≈ ' : ''}{cop(c.cuota)}
+                    {c.tasa != null && <div className="muted">{String(c.tasa).replace('.', ',')} % {c.tasa_periodo === 'anual' ? 'E.A.' : 'mes'}</div>}</td>
                   <td data-label="Paga el">{c.dia_pago ? `día ${c.dia_pago}` : '—'}</td>
-                  <td className="n" data-label="Este mes">{cop(pm)}{c.cuota > 0 && c.activo && (pm >= c.cuota ? <div className="pos">al día</div>
+                  <td className="n" data-label="Este mes">{cop(pm)}{c.cuota > 0 && c.activo && ((c.cuota_variable ? pm > 0 : pm >= c.cuota) ? <div className="pos">al día</div>
                     : venceDia && venceDia < hoy ? <div className="neg">pendiente</div> : <div className="muted">por pagar</div>)}</td>
                 </tr>);
             })}</tbody>
           </table></div>)}
-        <p className="muted">Los <b>pagos</b> se registran en el Libro diario como egreso (categoría “Deuda y financieros”), eligiendo el crédito en “Proveedor, gasto fijo o crédito”. El saldo baja solo.</p>
+        <p className="muted">Los <b>pagos</b> se registran en el Libro diario como egreso (categoría “Deuda y financieros”), eligiendo el crédito en “Proveedor, gasto fijo o crédito”,
+          y ahí mismo <b>cuánto fue de intereses</b>: solo el capital baja la deuda. Un pago puede salir de cualquiera de las dos empresas: elige el crédito desde el Libro diario de la que pagó.</p>
       </section>
 
       <div className="dos">
@@ -117,9 +127,10 @@ export default async function Creditos({ searchParams }) {
           <h2>Últimos pagos a créditos</h2>
           {pagos.length === 0 ? <Vacio>Sin pagos ligados a créditos.</Vacio> : (
             <div className="tabla-cont"><table className="tarjetas">
-              <thead><tr><th>Fecha</th><th>Crédito</th><th>Concepto</th><th className="n">Monto</th></tr></thead>
+              <thead><tr><th>Fecha</th><th>Crédito</th><th>Concepto</th><th className="n">Monto</th><th className="n">Intereses</th></tr></thead>
               <tbody>{pagos.map(p => (
-                <tr key={p.id}><td data-label="📅">{fecha(p.fecha)}</td><td className="t-tit">{p.entidad}</td><td className="t-linea"><Link href={`/libro/movimiento/${p.id}`} className="link-editar">{p.concepto}</Link></td><td className="n t-mon">{cop(p.monto)}</td></tr>))}
+                <tr key={p.id}><td data-label="📅">{fecha(p.fecha)}</td><td className="t-tit">{p.entidad}</td><td className="t-linea">{p.otra ? <>{p.concepto}<span className="muted"> · pagó {p.pago_desde}</span></> : <Link href={`/libro/movimiento/${p.id}`} className="link-editar">{p.concepto}</Link>}</td><td className="n t-mon">{cop(p.monto)}</td>
+                  <td className="n" data-label="Intereses">{p.interes == null ? <span className="muted">sin dato</span> : cop(p.interes)}</td></tr>))}
               </tbody>
             </table></div>)}
         </section>

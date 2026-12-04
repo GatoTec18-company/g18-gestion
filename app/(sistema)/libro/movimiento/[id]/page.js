@@ -5,6 +5,7 @@ import { sql, uno } from '@/lib/db';
 import { requerir } from '@/lib/sesion';
 import { cop, fecha } from '@/lib/formato';
 import { Encabezado } from '@/components/ui/Comunes';
+import CampoPagoCredito from '@/components/formularios/CampoPagoCredito';
 import FormAccion from '@/components/formularios/FormAccion';
 import { anularMovimiento, editarMovimiento } from '@/servidor/libro';
 
@@ -22,7 +23,9 @@ export default async function EditarMovimiento({ params, searchParams }) {
     sql('select id, nombre from categorias_gasto where empresa_id = $1 and (activa or id = $2) order by nombre', [e, m.categoria_id]),
     sql('select id, nombre from terceros where empresa_id = $1 and es_proveedor and not proveedor_archivado order by nombre', [e]),
     sql('select id, concepto from gastos_fijos where empresa_id = $1 or compartido or id = $2 order by concepto', [e, m.gasto_fijo_id]),
-    sql(`select id, entidad || coalesce(' · ' || descripcion, '') nombre from creditos where empresa_id = $1 and (activo or id = $2) order by entidad`, [e, m.credito_id]),
+    sql(`select c.id, c.entidad || coalesce(' · ' || c.descripcion, '') || case when c.empresa_id <> $1 then ' (de ' || split_part(e.nombre, ' ', 1) || ')' else '' end nombre,
+           s.saldo, c.tasa, c.tasa_periodo from creditos c join v_creditos s on s.id = c.id join empresas e on e.id = c.empresa_id
+         where c.empresa_id = any($2) and (c.activo or c.id = $3) order by c.empresa_id <> $1, c.entidad`, [e, ctx.empresas.map(x => x.id), m.credito_id]),
     sql(`select id, nombre, tipo from comprobantes where movimiento_id = $1 order by creado_en`, [id]),
     sql(`select a.accion, a.fecha, coalesce(mi.nombre, 'sistema') quien from auditoria a
          left join lateral (select nombre from miembros where user_id = a.usuario limit 1) mi on true
@@ -65,8 +68,7 @@ export default async function EditarMovimiento({ params, searchParams }) {
                   <option value="">—</option>{proveedores.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>
                 <label>Gasto fijo<select name="gasto_fijo_id" defaultValue={m.gasto_fijo_id ?? ''}>
                   <option value="">—</option>{gastosFijos.map(g => <option key={g.id} value={g.id}>{g.concepto}</option>)}</select></label>
-                <label>Pago de crédito<select name="credito_id" defaultValue={m.credito_id ?? ''}>
-                  <option value="">—</option>{creditos.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+                <CampoPagoCredito creditos={creditos} inicial={m.credito_id ?? ''} interesInicial={m.interes ?? ''} />
               </>}
             </FormAccion>
           </section>

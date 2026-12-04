@@ -33,7 +33,8 @@ function TablaEgresos({ filas }) {
 }
 
 export default async function Libro({ searchParams }) {
-  const { empresa, mes, mesInicio, sp } = await requerir(searchParams, 'libro');
+  const ctx = await requerir(searchParams, 'libro');
+  const { empresa, mes, mesInicio, sp } = ctx;
   const e = empresa.id;
   const [movs, cuentas, bolsillos, categorias, proveedores, gastosFijos, ventasDia, resumenBolsillos, creditos] = await Promise.all([
     sql(`select m.id, m.fecha, m.tipo, m.clase, m.monto, m.concepto, c.nombre cuenta, c.tipo cuenta_tipo, b.codigo bolsillo,
@@ -66,7 +67,9 @@ export default async function Libro({ searchParams }) {
          join cuentas c on c.id = m.cuenta_id
          where b.empresa_id = $1
          group by b.id, medio order by medio, b.orden`, [e, mesInicio]),
-    sql(`select id, entidad || coalesce(' · ' || descripcion, '') nombre from creditos where empresa_id = $1 and activo order by entidad`, [e]),
+    sql(`select c.id, c.entidad || coalesce(' · ' || c.descripcion, '') || case when c.empresa_id <> $1 then ' (de ' || split_part(e.nombre, ' ', 1) || ')' else '' end nombre,
+           s.saldo, c.tasa, c.tasa_periodo from creditos c join v_creditos s on s.id = c.id join empresas e on e.id = c.empresa_id
+         where c.empresa_id = any($2) and c.activo order by c.empresa_id <> $1, c.entidad`, [e, ctx.empresas.map(x => x.id)]),
   ]);
 
   // Ventas del día: mapa para el formulario y tabla día por día del mes

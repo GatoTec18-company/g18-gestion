@@ -49,15 +49,15 @@ const TIPOS = {
            from facturas_proveedor f join terceros t on t.id = f.proveedor_id where f.empresa_id = $1 order by f.fecha`, [ctx.empresaId]),
     ]);
     return { permiso: 'proveedores', nombre: 'proveedores', secciones: [
-      { titulo: 'ESTADO DE CUENTA', columnas: [['Proveedor', 'nombre'], ['Cupo', 'cupo_credito'], ['Compras', 'facturado'], ['Pagado', 'pagado'], ['Saldo', 'saldo'], ['Cupo libre', 'cupo_disponible']], filas: saldos },
+      { titulo: 'ESTADO DE CUENTA', columnas: [['Proveedor', 'nombre'], ['Cupo', 'cupo_credito'], ['Compras', 'facturado'], ['Capital pagado', 'pagado'], ['Intereses pagados', 'intereses'], ['Saldo', 'saldo'], ['Cupo libre', 'cupo_disponible']], filas: saldos },
       { titulo: 'FACTURAS', columnas: [['Fecha', 'fecha'], ['Proveedor', 'proveedor'], ['Factura', 'numero'], ['Para', 'destino'], ['Vence', 'fecha_vencimiento'], ['Valor', 'monto'], ['Observaciones', 'observaciones']], filas: facturas },
     ] };
   },
   async creditos(ctx) {
-    const filas = await sql(`select entidad, tipo, descripcion, saldo_inicial, fecha_inicial, cargos, pagado, saldo, cuota, dia_pago, activo
+    const filas = await sql(`select entidad, tipo, descripcion, saldo_inicial, fecha_inicial, cargos, pagado, intereses, saldo, cuota, dia_pago, activo
       from v_creditos where empresa_id = $1 order by activo desc, saldo desc`, [ctx.empresaId]);
     return { permiso: 'creditos', nombre: 'creditos_y_bancos', secciones: [{ columnas: [['Entidad', 'entidad'], ['Tipo', 'tipo'], ['Descripción', 'descripcion'],
-      ['Debía', 'saldo_inicial'], ['A la fecha', 'fecha_inicial'], ['Aumentos', 'cargos'], ['Pagado', 'pagado'], ['Saldo', 'saldo'],
+      ['Debía', 'saldo_inicial'], ['A la fecha', 'fecha_inicial'], ['Aumentos', 'cargos'], ['Capital pagado', 'pagado'], ['Intereses pagados', 'intereses'], ['Saldo', 'saldo'],
       ['Cuota', 'cuota'], ['Día de pago', 'dia_pago'], ['Activo', f => f.activo ? 'sí' : 'no']], filas }] };
   },
   async ventas(ctx) {

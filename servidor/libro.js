@@ -62,9 +62,17 @@ async function datosMovimiento(q, ctx, fd) {
     gasto_fijo_id: tipo === 'egreso' ? texto(fd.get('gasto_fijo_id')) : null,
     credito_id: tipo === 'egreso' ? texto(fd.get('credito_id')) : null,
   };
+  // Pago de crédito: qué parte fue interés (no baja la deuda)
+  d.interes = d.credito_id && texto(fd.get('interes')) ? monto(fd.get('interes')) : null;
+  if (d.interes !== null) exigir(d.interes >= 0 && d.interes <= valor, 'Los intereses no pueden ser más que el pago.');
   for (const [campo, tabla] of [['cuenta_id', 'cuentas'], ['bolsillo_id', 'bolsillos'], ['categoria_id', 'categorias_gasto'],
-    ['tercero_id', 'terceros'], ['credito_id', 'creditos']]) {
+    ['tercero_id', 'terceros']]) {
     if (d[campo]) await deLaEmpresa(q, tabla, d[campo], ctx.empresaId);
+  }
+  // Un crédito se puede pagar desde cualquiera de las empresas de la persona (las deudas a veces las paga la otra)
+  if (d.credito_id) {
+    const [c] = await q('select empresa_id from creditos where id = $1', [d.credito_id]);
+    exigir(c && ctx.usuario.empresas.some(x => x.id === c.empresa_id), 'Crédito no encontrado.');
   }
   // Los gastos fijos compartidos se pueden pagar desde cualquiera de las dos empresas
   if (d.gasto_fijo_id) {
@@ -78,9 +86,9 @@ export const crearMovimiento = accion('libro', async (ctx, fd) => {
   await transaccion(async q => {
     const d = await datosMovimiento(q, ctx, fd);
     const [m] = await q(`insert into movimientos (empresa_id, fecha, tipo, cuenta_id, monto, concepto, categoria_id, bolsillo_id,
-               tercero_id, gasto_fijo_id, credito_id, clase) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id`,
+               tercero_id, gasto_fijo_id, credito_id, clase, interes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`,
       [ctx.empresaId, d.fecha, d.tipo, d.cuenta_id, d.monto, d.concepto, d.categoria_id, d.bolsillo_id,
-       d.tercero_id, d.gasto_fijo_id, d.credito_id, d.clase]);
+       d.tercero_id, d.gasto_fijo_id, d.credito_id, d.clase, d.interes]);
     await guardarComprobante(q, { empresaId: ctx.empresaId, destino: 'movimiento', registroId: m.id, archivo: fd.get('comprobante') });
   }, ctx.usuario.id);
   return { ok: true, mensaje: `${fd.get('tipo') === 'saldo_inicial' ? 'Saldo inicial' : fd.get('tipo') === 'ingreso' ? 'Ingreso' : 'Egreso'} guardado.`, t: Date.now() };
@@ -96,8 +104,8 @@ export const editarMovimiento = accion('libro', async (ctx, fd) => {
     exigir(m.clase !== 'prestamo', 'Este movimiento es de un préstamo: se corrige desde Préstamos.');
     const d = await datosMovimiento(q, ctx, fd);
     await q(`update movimientos set fecha=$2, tipo=$3, cuenta_id=$4, monto=$5, concepto=$6, categoria_id=$7, bolsillo_id=$8,
-               tercero_id=$9, gasto_fijo_id=$10, credito_id=$11 where id = $1`,
-      [id, d.fecha, d.tipo, d.cuenta_id, d.monto, d.concepto, d.categoria_id, d.bolsillo_id, d.tercero_id, d.gasto_fijo_id, d.credito_id]);
+               tercero_id=$9, gasto_fijo_id=$10, credito_id=$11, interes=$12 where id = $1`,
+      [id, d.fecha, d.tipo, d.cuenta_id, d.monto, d.concepto, d.categoria_id, d.bolsillo_id, d.tercero_id, d.gasto_fijo_id, d.credito_id, d.interes]);
   }, ctx.usuario.id);
   return { ok: true, mensaje: 'Corregido.' };
 });
