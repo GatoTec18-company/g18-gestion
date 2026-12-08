@@ -35,7 +35,7 @@ function CamposCredito({ c = {} }) {
 }
 
 export default async function Creditos({ searchParams }) {
-  const { empresa, mes, mesInicio } = await requerir(searchParams, 'creditos');
+  const { empresa, mes, mesInicio, sp } = await requerir(searchParams, 'creditos');
   const e = empresa.id;
   const hoy = hoyCol();
   const [creditos, pagosMes, cargos, pagos] = await Promise.all([
@@ -48,6 +48,7 @@ export default async function Creditos({ searchParams }) {
          from movimientos m join creditos cr on cr.id = m.credito_id join empresas em on em.id = m.empresa_id
          where cr.empresa_id = $1 and m.tipo = 'egreso' order by m.fecha desc limit 40`, [e]),
   ]);
+  const editando = creditos.find(c => c.id === sp?.editar);
   const pagadoMes = id => pagosMes.find(p => p.credito_id === id)?.pagado ?? 0;
   const activos = creditos.filter(c => c.activo);
   const deuda = activos.reduce((s, c) => s + Math.max(0, c.saldo), 0);
@@ -79,7 +80,8 @@ export default async function Creditos({ searchParams }) {
               const venceDia = c.dia_pago ? `${mes}-${String(Math.min(c.dia_pago, 28)).padStart(2, '0')}` : null;
               return (
                 <tr key={c.id} className={c.activo ? '' : 'muted'}>
-                  <td className="t-tit"><b>{c.entidad}</b>{c.descripcion && <div className="muted">{c.descripcion}</div>}</td>
+                  <td className="t-tit"><b>{c.entidad}</b>{c.descripcion && <div className="muted">{c.descripcion}</div>}
+                    <Link href={`/creditos?editar=${c.id}#editar`} className="btn-sec btn-link mini" scroll={false}>✏️ Editar</Link></td>
                   <td className="muted">{TIPO[c.tipo]}</td>
                   <td className="n" data-label="Debía">{cop(c.saldo_inicial)}<div className="muted">{fecha(c.fecha_inicial)}</div></td>
                   <td className="n" data-label="+ Cargos">{cop(c.cargos)}</td><td className="n" data-label="− Capital">{cop(c.pagado)}{c.intereses > 0 && <div className="muted">+ {cop(c.intereses)} intereses</div>}</td>
@@ -96,17 +98,20 @@ export default async function Creditos({ searchParams }) {
           y ahí mismo <b>cuánto fue de intereses</b>: solo el capital baja la deuda. Un pago puede salir de cualquiera de las dos empresas: elige el crédito desde el Libro diario de la que pagó.</p>
       </section>
 
+      {editando && (
+        <section className="caja" id="editar">
+          <h2>Editar crédito · {editando.entidad}{editando.descripcion ? ` · ${editando.descripcion}` : ''} <small><Link href="/creditos">cerrar</Link></small></h2>
+          <FormAccion key={editando.id} action={guardarCredito} boton="Guardar cambios" limpiar={false}>
+            <input type="hidden" name="id" value={editando.id} /><CamposCredito c={editando} />
+            <label className="casilla"><input type="checkbox" name="activo" defaultChecked={editando.activo} /> <span>Activo<small>Desactívalo cuando quede pagado.</small></span></label>
+          </FormAccion>
+        </section>)}
+
       <div className="dos">
         <section className="caja">
           <h2>Registrar crédito o deuda</h2>
           <FormAccion action={guardarCredito} boton="Registrar"><CamposCredito c={{ fecha_inicial: `${mes}-01` }} /></FormAccion>
-          {creditos.length > 0 && <details style={{ marginTop: 12 }}><summary>Corregir un crédito</summary>
-            {creditos.map(c => (
-              <FormAccion key={c.id} action={guardarCredito} boton="Guardar" limpiar={false}>
-                <input type="hidden" name="id" value={c.id} /><CamposCredito c={c} />
-                <label className="casilla"><input type="checkbox" name="activo" defaultChecked={c.activo} /> <span>Activo<small>Desactívalo cuando quede pagado.</small></span></label>
-              </FormAccion>))}
-          </details>}
+          {creditos.length > 0 && <p className="muted">Para cambiar un crédito que ya existe (cuota, tasa, “la cuota cambia cada mes”…), toca <b>✏️ Editar</b> en la tabla de arriba.</p>}
         </section>
         <section className="caja">
           <h2>Aumentó la deuda</h2>
