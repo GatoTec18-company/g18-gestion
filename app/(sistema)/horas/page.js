@@ -7,7 +7,7 @@ import { parametrosHoras } from '@/lib/horas';
 import { Encabezado, SelectorMes, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
 import AnotarHoras from '@/components/formularios/AnotarHoras';
-import { borrarHoras, guardarParametrosHoras, guardarPersonaHoras, pagarHoras } from '@/servidor/horas';
+import { borrarHoras, borrarPagoFuera, guardarParametrosHoras, guardarPersonaHoras, pagarHoras } from '@/servidor/horas';
 
 const h = n => `${String(Math.round(Number(n) * 100) / 100).replace('.', ',')} h`;
 const hhmm = t => (t ? String(t).slice(0, 5) : '');
@@ -23,8 +23,10 @@ export default async function Horas({ searchParams }) {
            coalesce((select sum(horas) from registro_horas r where r.persona_id = p.id and date_trunc('month', r.fecha) = $1::date), 0) horas_mes,
            coalesce((select sum(horas * valor_hora) from registro_horas r where r.persona_id = p.id and date_trunc('month', r.fecha) = $1::date), 0) valor_mes,
            coalesce((select sum(horas * valor_hora) from registro_horas r where r.persona_id = p.id), 0) ganado,
-           coalesce((select sum(monto) from movimientos m where m.persona_horas_id = p.id and m.tipo = 'egreso'), 0) pagado,
-           coalesce((select sum(monto) from movimientos m where m.persona_horas_id = p.id and m.tipo = 'egreso' and date_trunc('month', m.fecha) = $1::date), 0) pagado_mes
+           coalesce((select sum(monto) from movimientos m where m.persona_horas_id = p.id and m.tipo = 'egreso'), 0)
+             + coalesce((select sum(monto) from pagos_horas_fuera x where x.persona_id = p.id), 0) pagado,
+           coalesce((select sum(monto) from movimientos m where m.persona_horas_id = p.id and m.tipo = 'egreso' and date_trunc('month', m.fecha) = $1::date), 0)
+             + coalesce((select sum(monto) from pagos_horas_fuera x where x.persona_id = p.id and date_trunc('month', x.fecha) = $1::date), 0) pagado_mes
          from personal_horas p order by p.activo desc, p.nombre`, [mesInicio]),
     sql(`select r.*, p.nombre from registro_horas r join personal_horas p on p.id = r.persona_id
          where date_trunc('month', r.fecha) = $1::date and ($2::uuid is null or r.persona_id = $2) order by r.fecha desc, r.entrada desc nulls last, r.creado_en desc`,
@@ -40,6 +42,24 @@ export default async function Horas({ searchParams }) {
   const t = k => personas.reduce((s, p) => s + Number(p[k]), 0);
   const porPagar = personas.reduce((s, p) => s + Math.max(0, p.ganado - p.pagado), 0);
   const filtro = personas.find(p => p.id === sp.persona);
+  // Hoja de una persona, como en el Excel: horas y pagos del mes con el saldo acumulado
+  let hoja = null;
+  if (filtro) {
+    const [antes, pagosPersona] = await Promise.all([
+      sql(`select coalesce((select sum(horas * valor_hora) from registro_horas where persona_id = $1 and fecha < $2), 0)
+             - coalesce((select sum(monto) from movimientos where persona_horas_id = $1 and tipo = 'egreso' and fecha < $2), 0)
+             - coalesce((select sum(monto) from pagos_horas_fuera where persona_id = $1 and fecha < $2), 0) saldo`, [filtro.id, mesInicio]),
+      sql(`select m.id, m.fecha, m.monto, m.concepto, 'caja' tipo, split_part(e.nombre, ' ', 1) empresa, m.creado_en from movimientos m join empresas e on e.id = m.empresa_id
+             where m.persona_horas_id = $1 and m.tipo = 'egreso' and date_trunc('month', m.fecha) = $2::date
+           union all
+           select id, fecha, monto, nota, 'fuera', null, creado_en from pagos_horas_fuera where persona_id = $1 and date_trunc('month', fecha) = $2::date`, [filtro.id, mesInicio]),
+    ]);
+    const filas = [...registros.map(r => ({ ...r, clase: 'horas', valor: r.horas * r.valor_hora })),
+      ...pagosPersona.map(x => ({ ...x, clase: 'pago' }))]
+      .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || (a.clase === 'pago') - (b.clase === 'pago'));
+    let saldo = Number(antes[0].saldo);
+    hoja = { inicial: saldo, filas: filas.map(f => ({ ...f, saldo: (saldo += f.clase === 'horas' ? f.valor : -f.monto) })) };
+  }
 
   return (
     <>
@@ -64,7 +84,7 @@ export default async function Horas({ searchParams }) {
             : <AnotarHoras personas={activas.map(p => ({ id: p.id, nombre: p.nombre, valor_hora: p.valor_hora }))} hoy={hoy} valorGeneral={par.valorHora} />}
         </section>
         <section className="caja">
-          <h2>Cuánto se le debe a cada uno</h2>
+          <h2>Cuánto se le debe a cada uno <small>toca un nombre para ver su hoja</small></h2>
           {personas.length === 0 ? <Vacio>Nadie todavía.</Vacio> : (
             <div className="tabla-cont"><table className="tarjetas">
               <thead><tr><th>Persona</th><th className="n">Horas del mes</th><th className="n">Valor hora</th><th className="n">Del mes</th><th className="n">Por pagar</th></tr></thead>
@@ -84,8 +104,33 @@ export default async function Horas({ searchParams }) {
       </div>
 
       <section className="caja">
-        <h2>Horas de {nombreMes(mes)}{filtro ? ` · ${filtro.nombre}` : ''} {filtro && <small><Link href={`/horas?mes=${mes}`}>ver todos</Link></small>}</h2>
-        {registros.length === 0 ? <Vacio>No hay horas anotadas este mes.</Vacio> : (
+        <h2>{filtro ? `Hoja de ${filtro.nombre} · ${nombreMes(mes)}` : `Horas de ${nombreMes(mes)}`} {filtro && <small><Link href={`/horas?mes=${mes}`}>ver todos</Link></small>}</h2>
+        {hoja ? (
+          <div className="tabla-cont"><table className="tarjetas">
+            <thead><tr><th>Fecha</th><th>Entrada</th><th>Salida</th><th className="n">Horas</th><th className="n">Valor turno</th><th className="n">Pago</th><th className="n">Saldo acumulado</th><th /></tr></thead>
+            <tbody>
+              <tr className="muted"><td colSpan={6}>Saldo que venía de antes</td><td className="n">{cop(hoja.inicial)}</td><td /></tr>
+              {hoja.filas.map(f => f.clase === 'horas' ? (
+                <tr key={f.id}>
+                  <td className="nw" data-label="📅">{fecha(f.fecha)}{f.nota && <div className="muted">{f.nota}</div>}</td>
+                  <td data-label="Entrada">{hhmm(f.entrada) || '—'}</td><td data-label="Salida">{hhmm(f.salida) || '—'}</td>
+                  <td className="n" data-label="Horas">{h(f.horas)}</td><td className="n" data-label="Valor">{cop(f.valor)}</td><td className="n" />
+                  <td className={`n t-mon ${f.saldo > 0 ? 'neg' : ''}`}>{cop(f.saldo)}</td>
+                  <td className="t-acc"><FormAccion action={borrarHoras} boton="Borrar" className="mini" limpiar={false}
+                    confirmar={`¿Borrar las ${h(f.horas)} del ${fecha(f.fecha)}?`}><input type="hidden" name="id" value={f.id} /></FormAccion></td>
+                </tr>) : (
+                <tr key={f.id} className="fila-pago">
+                  <td className="nw" data-label="📅">{fecha(f.fecha)}</td>
+                  <td colSpan={3} className="muted">{f.tipo === 'caja' ? `Pago · salió de ${f.empresa}` : `Pago por fuera${f.concepto ? ` · ${f.concepto}` : ''}`}</td>
+                  <td className="n" /><td className="n pos" data-label="Pago">{cop(f.monto)}</td>
+                  <td className={`n t-mon ${f.saldo > 0 ? 'neg' : ''}`}>{cop(f.saldo)}</td>
+                  <td className="t-acc">{f.tipo === 'fuera' ? <FormAccion action={borrarPagoFuera} boton="Borrar" className="mini" limpiar={false}
+                    confirmar={`¿Borrar el pago de ${cop(f.monto)} del ${fecha(f.fecha)}?`}><input type="hidden" name="id" value={f.id} /></FormAccion>
+                    : <Link href={`/libro/movimiento/${f.id}`} className="muted">ver</Link>}</td>
+                </tr>))}
+            </tbody>
+          </table></div>
+        ) : registros.length === 0 ? <Vacio>No hay horas anotadas este mes.</Vacio> : (
           <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>Fecha</th><th>Persona</th><th>Horario</th><th className="n">Horas</th><th className="n">Valor</th><th /></tr></thead>
             <tbody>{registros.map(r => (
@@ -107,18 +152,22 @@ export default async function Horas({ searchParams }) {
       <div className="dos">
         <section className="caja">
           <h2>Registrar pago</h2>
-          {!ctx.puede('libro') ? <p className="muted">El pago lo registra alguien con permiso del Libro diario.</p>
-            : activas.length === 0 ? <Vacio>Primero agrega a la persona.</Vacio> : <>
+          {activas.length === 0 ? <Vacio>Primero agrega a la persona.</Vacio> : <>
               <FormAccion action={pagarHoras} boton="Registrar pago">
                 <label>Persona<select name="persona_id" required>{activas.map(p => <option key={p.id} value={p.id}>{p.nombre} · debe {cop(Math.max(0, p.ganado - p.pagado))}</option>)}</select></label>
                 <label>Valor pagado<input name="monto" inputMode="numeric" required placeholder="0" /></label>
                 <label>Fecha<input type="date" name="fecha" defaultValue={hoy} required /></label>
-                <label>Sale de<select name="cuenta_id" required>{cuentas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
-                <label>Bolsillo<select name="bolsillo_id" required>{bolsillos.map(b => <option key={b.id} value={b.id}>{b.codigo} · {b.nombre}</option>)}</select></label>
-                <label>Categoría<select name="categoria_id" required>{categorias.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+                {ctx.puede('libro') ? <>
+                  <label>Sale de<select name="cuenta_id">{cuentas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+                  <label>Bolsillo<select name="bolsillo_id">{bolsillos.map(b => <option key={b.id} value={b.id}>{b.codigo} · {b.nombre}</option>)}</select></label>
+                  <label>Categoría<select name="categoria_id">{categorias.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+                  <label className="casilla ancho"><input type="checkbox" name="fuera" />
+                    <span>No sale de la caja<small>Ya se pagó por fuera del Libro diario (o antes de usar el sistema): solo baja lo que se le debe.</small></span></label>
+                </> : <input type="hidden" name="fuera" value="on" />}
                 <label className="ancho">Concepto (opcional)<input name="concepto" placeholder="Ej. Pago horas Mateo semana 1-7 dic" /></label>
               </FormAccion>
-              <p className="muted">El pago sale de la caja de <b>{empresa.nombre}</b> (la empresa elegida arriba) y queda en su Libro diario. Para pagar desde la otra, cámbiala arriba.</p>
+              <p className="muted">{ctx.puede('libro') ? <>El pago sale de la caja de <b>{empresa.nombre}</b> (la empresa elegida arriba) y queda en su Libro diario. Para pagar desde la otra, cámbiala arriba.</>
+                : 'Sin permiso del Libro diario el pago solo se anota (no sale de la caja).'}</p>
             </>}
           {pagos.length > 0 && <>
             <h3 className="subt">Últimos pagos</h3>

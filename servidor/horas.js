@@ -54,9 +54,15 @@ export const anotarHoras = accion('horas', async (ctx, fd) => {
     const valor = Number(p.valor_hora) || (await parametrosHoras(q)).valorHora;
     await q(`insert into registro_horas (persona_id, fecha, entrada, salida, horas, valor_hora, nota, registrado_por) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [persona, fecha, entrada, salida, horas, valor, texto(fd.get('nota'))?.slice(0, 200) ?? null, ctx.usuario.id]);
-    mensaje = `Anotadas ${String(horas).replace('.', ',')} h a ${p.nombre}: ${cop(horas * valor)}.`;
+    mensaje = `Anotadas ${String(Math.round(horas * 100) / 100).replace('.', ',')} h a ${p.nombre}: ${cop(horas * valor)}.`;
   }, ctx.usuario.id);
   return { ok: true, mensaje };
+});
+
+export const borrarPagoFuera = accion('horas', async (ctx, fd) => {
+  const id = texto(fd.get('id'));
+  await transaccion(async q => { await q('delete from pagos_horas_fuera where id = $1', [id]); }, ctx.usuario.id);
+  return { ok: true, mensaje: 'Pago borrado.' };
 });
 
 export const borrarHoras = accion('horas', async (ctx, fd) => {
@@ -67,10 +73,21 @@ export const borrarHoras = accion('horas', async (ctx, fd) => {
 
 // Pagarle a la persona: queda como egreso en el Libro diario de la empresa que paga
 export const pagarHoras = accion('horas', async (ctx, fd) => {
-  exigir(ctx.puede('libro'), 'Registrar el pago saca plata de la caja: lo hace alguien con permiso del Libro diario.');
   const persona = texto(fd.get('persona_id'));
   const valor = monto(fd.get('monto'));
   const fecha = fd.get('fecha');
+  // Pago que no sale de la caja (se hizo por fuera o antes de usar el sistema): solo baja lo que se le debe
+  if (fd.get('fuera') === 'on') {
+    exigir(persona, 'Elige la persona.');
+    exigir(valor > 0, 'Escribe cuánto se le pagó.');
+    exigir(fechaValida(fecha), 'Falta la fecha del pago.');
+    await transaccion(async q => {
+      await q('insert into pagos_horas_fuera (persona_id, fecha, monto, nota, registrado_por) values ($1,$2,$3,$4,$5)',
+        [persona, fecha, valor, texto(fd.get('concepto')) ?? 'Pagado por fuera del Libro diario', ctx.usuario.id]);
+    }, ctx.usuario.id);
+    return { ok: true, mensaje: `Pago de ${cop(valor)} anotado (no sale de la caja).` };
+  }
+  exigir(ctx.puede('libro'), 'Registrar el pago saca plata de la caja: lo hace alguien con permiso del Libro diario.');
   const cuenta = texto(fd.get('cuenta_id')), bolsillo = texto(fd.get('bolsillo_id')), categoria = texto(fd.get('categoria_id'));
   exigir(persona, 'Elige la persona.');
   exigir(valor > 0, 'Escribe cuánto se le pagó.');

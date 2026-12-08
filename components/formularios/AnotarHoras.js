@@ -8,7 +8,7 @@ function entre(a, b) {
   if (!a || !b) return null;
   const m = t => { const [h, mi] = t.split(':').map(Number); return h * 60 + mi; };
   let d = m(b) - m(a); if (d <= 0) d += 1440;
-  return Math.round(d / 60 * 100) / 100;
+  return Math.round(d / 60 * 10000) / 10000;
 }
 
 // Anotar el día de trabajo: entrada y salida (calcula las horas) o el total de horas
@@ -31,7 +31,7 @@ export default function AnotarHoras({ personas, hoy, valorGeneral }) {
         disabled={!!(entrada && salida)} /></label>
       <label className="ancho">Nota (opcional)<input name="nota" maxLength={200} placeholder="Ej. inventario, vino en la tarde" /></label>
       <p className="muted ancho" style={{ margin: 0 }}>
-        {horas > 0 ? <>{String(horas).replace('.', ',')} h × {cop(valor)} = <b>{cop(horas * valor)}</b></> : `Valor de la hora: ${cop(valor)}`}</p>
+        {horas > 0 ? <>{String(Math.round(horas * 100) / 100).replace('.', ',')} h × {cop(valor)} = <b>{cop(horas * valor)}</b></> : `Valor de la hora: ${cop(valor)}`}</p>
     </FormAccion>
   );
 }
