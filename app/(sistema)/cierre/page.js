@@ -4,6 +4,7 @@ import { sql, uno } from '@/lib/db';
 import { requerir } from '@/lib/sesion';
 import { veTodasLasEmpresas } from '@/lib/metaConjunta';
 import { resumenMes } from '@/lib/resumenMes';
+import { resumenConjunto } from '@/lib/resumenConjunto';
 import { cop, fecha, nombreMes } from '@/lib/formato';
 import { Encabezado, SelectorMes, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
@@ -51,6 +52,7 @@ export default async function Cierre({ searchParams }) {
   // Si está cerrado se muestra la foto guardada; si no, los números de este momento
   const r = cierre ? { ...cierre.detalle, ventas: cierre.ventas, egresos: cierre.egresos, flujo: cierre.flujo_neto, saldoReal: cierre.saldo_real }
     : await resumenMes(e, mesInicio);
+  const conjunto = veTodas ? await resumenConjunto(mesInicio) : null;
   const pendientes = cierre ? [] : [
     r.egresosSinCategoria > 0 && `${r.egresosSinCategoria} egresos sin categoría`,
     r.pagosSinProveedor > 0 && `${r.pagosSinProveedor} pagos de la categoría Proveedores sin proveedor asignado`,
@@ -91,6 +93,40 @@ export default async function Cierre({ searchParams }) {
         <section className="caja"><h2>Egresos por tipo</h2><Tabla filas={r.porTipo ?? []} col="tipo" titulo="Tipo" /></section>
         <section className="caja"><h2>Egresos por categoría</h2><Tabla filas={r.porCategoria ?? []} col="categoria" titulo="Categoría" /></section>
       </div>
+
+      {conjunto && <>
+        <section className="caja">
+          <h2>Las dos empresas juntas <small>egresos generales del negocio</small></h2>
+          <div className="tabla-cont"><table className="tarjetas">
+            <thead><tr><th>Empresa</th><th className="n">Ventas</th><th className="n">Egresos</th><th className="n">Flujo neto</th><th className="n">Saldo real</th></tr></thead>
+            <tbody>{conjunto.filas.map(f => (
+              <tr key={f.nombre}><td className="t-tit"><b>{f.nombre}</b>{f.cerrado && <span className="muted"> · 🔒 cerrado</span>}</td>
+                <td className="n" data-label="Ventas">{cop(f.ventas)}</td><td className="n" data-label="Egresos">{cop(f.egresos)}</td>
+                <td className={`n ${f.flujo < 0 ? 'neg' : 'pos'}`} data-label="Flujo">{cop(f.flujo)}</td><td className="n" data-label="Saldo real">{cop(f.saldoReal)}</td></tr>))}
+            </tbody>
+            <tfoot><tr><td className="t-tit">Total</td><td className="n" data-label="Ventas">{cop(conjunto.ventas)}</td><td className="n" data-label="Egresos">{cop(conjunto.egresos)}</td>
+              <td className={`n ${conjunto.flujo < 0 ? 'neg' : 'pos'}`} data-label="Flujo">{cop(conjunto.flujo)}</td><td className="n" data-label="Saldo real">{cop(conjunto.saldoReal)}</td></tr></tfoot>
+          </table></div>
+          <p className="muted">Cada egreso cuenta en la empresa de la que salió la plata. Los gastos compartidos (luz, arriendo, créditos…) pagados desde una u otra quedan sumados aquí.</p>
+        </section>
+        <div className="dos">
+          <section className="caja"><h2>Egresos por categoría · las dos</h2><Tabla filas={conjunto.porCategoria} col="categoria" titulo="Categoría" /></section>
+          <section className="caja">
+            <h2>Pagos compartidos del mes</h2>
+            {conjunto.compartidos.length === 0 ? <Vacio>Sin pagos de gastos fijos compartidos ni de créditos este mes.</Vacio> : (
+              <div className="tabla-cont"><table className="tarjetas">
+                <thead><tr><th>Fecha</th><th>Qué</th><th>Pagó</th><th className="n">Monto</th></tr></thead>
+                <tbody>{conjunto.compartidos.map((x, i) => (
+                  <tr key={i}><td data-label="📅">{fecha(x.fecha)}</td>
+                    <td className="t-tit">{x.que} <span className="muted">· {x.tipo}{x.de !== x.pago ? ` de ${x.de}` : ''}</span></td>
+                    <td data-label="Pagó">{x.pago}</td>
+                    <td className="n t-mon">{cop(x.monto)}{x.interes > 0 && <div className="muted">{cop(x.interes)} intereses</div>}</td></tr>))}
+                </tbody>
+                <tfoot><tr><td className="t-tit">Total</td><td /><td /><td className="n t-mon">{cop(conjunto.compartidos.reduce((s, x) => s + Number(x.monto), 0))}</td></tr></tfoot>
+              </table></div>)}
+          </section>
+        </div>
+      </>}
 
       <div className="dos">
         <section className="caja">

@@ -12,9 +12,10 @@ export default async function GastosFijos({ searchParams }) {
     // Desde qué empresa se pagó cada gasto este mes
     sql(`select m.gasto_fijo_id, e.nombre, sum(m.monto) monto from movimientos m join empresas e on e.id = m.empresa_id
          where m.tipo = 'egreso' and m.gasto_fijo_id is not null and date_trunc('month', m.fecha) = $1::date group by 1, 2 order by 2`, [mesInicio]),
-    sql(`select id, compartido from gastos_fijos`),
+    sql(`select id, compartido, monto_variable from gastos_fijos`),
   ]);
   const compartido = id => info.find(x => x.id === id)?.compartido;
+  const variable = id => info.find(x => x.id === id)?.monto_variable;
   const pagosDe = id => porEmpresa.filter(x => x.gasto_fijo_id === id);
   const corto = n => n.split(' ')[0];
   const totalPor = Object.entries(porEmpresa.filter(x => filas.some(f => f.gasto_fijo_id === x.gasto_fijo_id))
@@ -44,7 +45,7 @@ export default async function GastosFijos({ searchParams }) {
               <tr key={f.gasto_fijo_id}>
                 <td className="t-tit"><b>{f.concepto}</b>{compartido(f.gasto_fijo_id) && <span className="muted"> · compartido</span>}</td>
                 <td data-label="Límite">{f.fecha_limite ? fecha(f.fecha_limite) : <span className="muted">sin fecha</span>}</td>
-                <td className="n t-mon">{cop(f.previsto)}</td><td className="n" data-label="Pagado">{cop(f.pagado)}{pagosDe(f.gasto_fijo_id).length > 1 || (pagosDe(f.gasto_fijo_id)[0] && pagosDe(f.gasto_fijo_id)[0].nombre !== empresa.nombre)
+                <td className="n t-mon">{variable(f.gasto_fijo_id) ? '≈ ' : ''}{cop(f.previsto)}</td><td className="n" data-label="Pagado">{cop(f.pagado)}{pagosDe(f.gasto_fijo_id).length > 1 || (pagosDe(f.gasto_fijo_id)[0] && pagosDe(f.gasto_fijo_id)[0].nombre !== empresa.nombre)
                   ? <div className="muted">{pagosDe(f.gasto_fijo_id).map(x => `${corto(x.nombre)} ${cop(x.monto)}`).join(' · ')}</div> : null}</td>
                 <td className={`n ${f.diferencia < 0 ? 'pos' : ''}`} data-label="Falta">{cop(f.diferencia)}</td>
                 <td><Chip>{f.estado}</Chip></td>
@@ -54,7 +55,8 @@ export default async function GastosFijos({ searchParams }) {
           </table></div>
         )}
         <p className="muted">Para que un pago cuente aquí, en el Libro diario elige el gasto fijo al registrar el egreso, desde la empresa que pagó.
-          Los gastos <b>compartidos</b> salen en las dos empresas y quedan pagados sin importar desde cuál se pagaron.</p>
+          Los gastos <b>compartidos</b> salen en las dos empresas y quedan pagados sin importar desde cuál se pagaron.
+          Los que tienen <b>≈</b> cambian de valor cada mes: quedan pagados con lo que llegó (se marca en Configuración → Gastos fijos, “valor varía”).</p>
       </section>
     </>
   );

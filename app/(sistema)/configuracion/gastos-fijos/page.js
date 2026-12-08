@@ -29,15 +29,18 @@ export default async function ConfigGastosFijos({ searchParams }) {
             <input type="hidden" name="id" value={x.id} /><Campos x={x} />
             <label className="mini"><input type="checkbox" name="activo" defaultChecked={x.activo} style={{ width: 'auto' }} /> activo</label>
             <label className="mini" title="Se puede pagar desde cualquiera de las dos empresas"><input type="checkbox" name="compartido" defaultChecked={x.compartido} style={{ width: 'auto' }} /> compartido</label>
+            <label className="mini" title="El valor cambia cada mes (luz, agua…): el previsto es aproximado y el mes queda pagado con lo que llegó"><input type="checkbox" name="monto_variable" defaultChecked={x.monto_variable} style={{ width: 'auto' }} /> valor varía</label>
           </FormAccion>))}
         {lista.length === 0 && <p className="vacio">Esta empresa aún no tiene gastos fijos.</p>}
       </div>
       <h3 className="subt">Agregar gasto fijo</h3>
       <FormAccion action={guardarGastoFijo} boton="Agregar" className="mini"><Campos />
         <label className="mini" title="Se puede pagar desde cualquiera de las dos empresas"><input type="checkbox" name="compartido" defaultChecked style={{ width: 'auto' }} /> compartido</label>
+        <label className="mini" title="El valor cambia cada mes (luz, agua…): el previsto es aproximado y el mes queda pagado con lo que llegó"><input type="checkbox" name="monto_variable" defaultChecked={false} style={{ width: 'auto' }} /> valor varía</label>
       </FormAccion>
       <p className="muted"><b>Compartido</b>: es un gasto del negocio (arriendo, luz, agua, nómina…) que se paga desde la empresa que tenga la plata en ese momento.
-        Aparece en las dos empresas y cuenta como pagado sin importar desde cuál se pagó.</p>
+        Aparece en las dos empresas y cuenta como pagado sin importar desde cuál se pagó.
+        <br /><b>Valor varía</b>: el valor cambia cada mes (luz, agua, internet…). El previsto queda como aproximado y el mes se da por pagado con lo que llegó, aunque sea menos.</p>
       {deOtra.length > 0 && <>
         <h3 className="subt">Compartidos que se configuran en la otra empresa</h3>
         {deOtra.map((g, i) => <p key={i} className="muted" style={{ margin: '0 0 4px' }}>{g.concepto} · día {g.dia_pago ?? '—'} · {g.monto_previsto?.toLocaleString?.('es-CO') ?? g.monto_previsto} <span>({g.empresa})</span></p>)}
