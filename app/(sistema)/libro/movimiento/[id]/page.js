@@ -21,7 +21,9 @@ export default async function EditarMovimiento({ params, searchParams }) {
     sql(`select id, nombre from cuentas where empresa_id = $1 and (activa or id = $2) order by tipo, nombre`, [e, m.cuenta_id]),
     sql('select id, codigo, nombre from bolsillos where empresa_id = $1 order by orden', [e]),
     sql('select id, nombre from categorias_gasto where empresa_id = $1 and (activa or id = $2) order by nombre', [e, m.categoria_id]),
-    sql('select id, nombre from terceros where empresa_id = $1 and es_proveedor and not proveedor_archivado order by nombre', [e]),
+    sql(`select t.id, t.nombre || case when t.empresa_id <> $1 then ' (de ' || split_part(x.nombre, ' ', 1) || ')' else '' end nombre
+         from terceros t join empresas x on x.id = t.empresa_id
+         where t.empresa_id = any($2) and t.es_proveedor and not t.proveedor_archivado order by t.empresa_id <> $1, t.nombre`, [e, ctx.empresas.map(x => x.id)]),
     sql('select id, concepto from gastos_fijos where empresa_id = $1 or compartido or id = $2 order by concepto', [e, m.gasto_fijo_id]),
     sql(`select c.id, c.entidad || coalesce(' · ' || c.descripcion, '') || case when c.empresa_id <> $1 then ' (de ' || split_part(e.nombre, ' ', 1) || ')' else '' end nombre,
            s.saldo, c.tasa, c.tasa_periodo from creditos c join v_creditos s on s.id = c.id join empresas e on e.id = c.empresa_id

@@ -66,8 +66,13 @@ async function datosMovimiento(q, ctx, fd) {
   d.interes = d.credito_id && texto(fd.get('interes')) ? monto(fd.get('interes')) : null;
   if (d.interes !== null) exigir(d.interes >= 0 && d.interes <= valor, 'Los intereses no pueden ser más que el pago.');
   for (const [campo, tabla] of [['cuenta_id', 'cuentas'], ['bolsillo_id', 'bolsillos'], ['categoria_id', 'categorias_gasto'],
-    ['tercero_id', 'terceros']]) {
+    ]) {
     if (d[campo]) await deLaEmpresa(q, tabla, d[campo], ctx.empresaId);
+  }
+  // Se le puede pagar a un proveedor de la otra empresa (la plata es del mismo negocio)
+  if (d.tercero_id) {
+    const [t] = await q('select empresa_id, es_proveedor from terceros where id = $1', [d.tercero_id]);
+    exigir(t && (t.empresa_id === ctx.empresaId || (t.es_proveedor && ctx.usuario.empresas.some(x => x.id === t.empresa_id))), 'Proveedor no encontrado.');
   }
   // Un crédito se puede pagar desde cualquiera de las empresas de la persona (las deudas a veces las paga la otra)
   if (d.credito_id) {

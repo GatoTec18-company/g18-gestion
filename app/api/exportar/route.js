@@ -43,14 +43,14 @@ const TIPOS = {
   },
   async proveedores(ctx) {
     const [saldos, facturas] = await Promise.all([
-      sql(`select nombre, cupo_credito, facturado, pagado, saldo, cupo_disponible from v_estado_proveedores
-           where empresa_id = $1 and (facturado > 0 or pagado > 0) order by saldo desc`, [ctx.empresaId]),
-      sql(`select f.fecha, t.nombre proveedor, f.numero, f.destino, f.fecha_vencimiento, f.monto, f.observaciones
-           from facturas_proveedor f join terceros t on t.id = f.proveedor_id where f.empresa_id = $1 order by f.fecha`, [ctx.empresaId]),
+      sql(`select e.nombre empresa, v.nombre, v.cupo_credito, v.facturado, v.pagado, v.saldo, v.cupo_disponible from v_estado_proveedores v
+           join empresas e on e.id = v.empresa_id where v.empresa_id = any($1) and (v.facturado > 0 or v.pagado > 0) order by v.saldo desc`, [ctx.empresasCon('proveedores')]),
+      sql(`select e.nombre empresa, f.fecha, t.nombre proveedor, f.numero, f.destino, f.fecha_vencimiento, f.monto, f.observaciones
+           from facturas_proveedor f join terceros t on t.id = f.proveedor_id join empresas e on e.id = f.empresa_id where f.empresa_id = any($1) order by f.fecha`, [ctx.empresasCon('proveedores')]),
     ]);
     return { permiso: 'proveedores', nombre: 'proveedores', secciones: [
-      { titulo: 'ESTADO DE CUENTA', columnas: [['Proveedor', 'nombre'], ['Cupo', 'cupo_credito'], ['Compras', 'facturado'], ['Capital pagado', 'pagado'], ['Intereses pagados', 'intereses'], ['Saldo', 'saldo'], ['Cupo libre', 'cupo_disponible']], filas: saldos },
-      { titulo: 'FACTURAS', columnas: [['Fecha', 'fecha'], ['Proveedor', 'proveedor'], ['Factura', 'numero'], ['Para', 'destino'], ['Vence', 'fecha_vencimiento'], ['Valor', 'monto'], ['Observaciones', 'observaciones']], filas: facturas },
+      { titulo: 'ESTADO DE CUENTA', columnas: [['Empresa', 'empresa'], ['Proveedor', 'nombre'], ['Cupo', 'cupo_credito'], ['Compras', 'facturado'], ['Pagado', 'pagado'], ['Saldo', 'saldo'], ['Cupo libre', 'cupo_disponible']], filas: saldos },
+      { titulo: 'FACTURAS', columnas: [['Empresa', 'empresa'], ['Fecha', 'fecha'], ['Proveedor', 'proveedor'], ['Factura', 'numero'], ['Para', 'destino'], ['Vence', 'fecha_vencimiento'], ['Valor', 'monto'], ['Observaciones', 'observaciones']], filas: facturas },
     ] };
   },
   async creditos(ctx) {

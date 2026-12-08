@@ -49,7 +49,9 @@ export default async function Libro({ searchParams }) {
     sql(`select id, nombre, tipo from cuentas where empresa_id = $1 and activa order by (nombre = 'Bancos') desc, tipo, nombre`, [e]),
     sql('select id, codigo, nombre from bolsillos where empresa_id = $1 order by orden', [e]),
     sql('select id, nombre from categorias_gasto where empresa_id = $1 and activa order by nombre', [e]),
-    sql('select id, nombre from terceros where empresa_id = $1 and es_proveedor and not proveedor_archivado order by nombre', [e]),
+    sql(`select t.id, t.nombre || case when t.empresa_id <> $1 then ' (de ' || split_part(x.nombre, ' ', 1) || ')' else '' end nombre
+         from terceros t join empresas x on x.id = t.empresa_id
+         where t.empresa_id = any($2) and t.es_proveedor and not t.proveedor_archivado order by t.empresa_id <> $1, t.nombre`, [e, ctx.empresas.map(x => x.id)]),
     sql('select id, concepto from gastos_fijos where (empresa_id = $1 or compartido) and activo order by concepto', [e]),
     sql(`select m.fecha, m.cuenta_id, c.tipo, sum(m.monto) monto from movimientos m join cuentas c on c.id = m.cuenta_id
          where m.empresa_id = $1 and date_trunc('month', m.fecha) = $2::date and m.tipo = 'ingreso' and m.clase = 'operacion'
