@@ -25,7 +25,8 @@ const MENU = [
   ['Pagos y deudas', [
     ['/proveedores', 'Proveedores', 'proveedores', '🏭'],
     ['/creditos', 'Créditos y bancos', 'creditos', '🏦'],
-    ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos', '📌']]],
+    ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos', '📌'],
+    ['/horas', 'Horas trabajadas', 'horas', '⏱️']]],
   ['Análisis', [
     ['/proyeccion', '¿Me alcanza la plata?', 'reportes', '🔮'],
     ['/reportes', 'Reportes', 'reportes', '📊'],
