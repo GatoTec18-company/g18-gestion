@@ -35,18 +35,22 @@ function CamposCredito({ c = {} }) {
 }
 
 export default async function Creditos({ searchParams }) {
-  const { empresa, mes, mesInicio, sp } = await requerir(searchParams, 'creditos');
-  const e = empresa.id;
+  const ctx = await requerir(searchParams, 'creditos');
+  const { empresa, mes, mesInicio, sp } = ctx;
+  // Los créditos son del negocio: se ven los de las dos empresas (cada uno dice de cuál es)
+  const ids = ctx.empresasCon('creditos');
+  const varias = ids.length > 1;
   const hoy = hoyCol();
   const [creditos, pagosMes, cargos, pagos] = await Promise.all([
-    sql(`select * from v_creditos where empresa_id = $1 order by activo desc, saldo desc`, [e]),
+    sql(`select v.*, split_part(e.nombre, ' ', 1) empresa_corta from v_creditos v join empresas e on e.id = v.empresa_id
+         where v.empresa_id = any($1) order by v.activo desc, v.saldo desc`, [ids]),
     // los pagos pueden salir de cualquiera de las dos empresas
     sql(`select m.credito_id, sum(m.monto) pagado from movimientos m join creditos cr on cr.id = m.credito_id
-         where cr.empresa_id = $1 and m.tipo = 'egreso' and date_trunc('month', m.fecha) = $2::date group by 1`, [e, mesInicio]),
-    sql(`select g.*, cr.entidad from credito_cargos g join creditos cr on cr.id = g.credito_id where cr.empresa_id = $1 order by g.fecha desc limit 40`, [e]),
-    sql(`select m.id, m.fecha, m.concepto, m.monto, m.interes, cr.entidad, m.empresa_id <> cr.empresa_id otra, split_part(em.nombre, ' ', 1) pago_desde
+         where cr.empresa_id = any($1) and m.tipo = 'egreso' and date_trunc('month', m.fecha) = $2::date group by 1`, [ids, mesInicio]),
+    sql(`select g.*, cr.entidad from credito_cargos g join creditos cr on cr.id = g.credito_id where cr.empresa_id = any($1) order by g.fecha desc limit 40`, [ids]),
+    sql(`select m.id, m.fecha, m.concepto, m.monto, m.interes, cr.entidad, m.empresa_id <> $2 otra, split_part(em.nombre, ' ', 1) pago_desde
          from movimientos m join creditos cr on cr.id = m.credito_id join empresas em on em.id = m.empresa_id
-         where cr.empresa_id = $1 and m.tipo = 'egreso' order by m.fecha desc limit 40`, [e]),
+         where cr.empresa_id = any($1) and m.tipo = 'egreso' order by m.fecha desc limit 40`, [ids, empresa.id]),
   ]);
   const editando = creditos.find(c => c.id === sp?.editar);
   const pagadoMes = id => pagosMes.find(p => p.credito_id === id)?.pagado ?? 0;
@@ -57,7 +61,7 @@ export default async function Creditos({ searchParams }) {
 
   return (
     <>
-      <Encabezado titulo="Créditos y bancos" sub={`${empresa.nombre} · lo que se debe a bancos, tarjetas y préstamos`}>
+      <Encabezado titulo="Créditos y bancos" sub={`${varias ? 'G18 y Gatotec' : empresa.nombre} · lo que se debe a bancos, tarjetas y préstamos`}>
         <Acciones excel="/api/exportar?tipo=creditos" />
       </Encabezado>
 
@@ -81,6 +85,7 @@ export default async function Creditos({ searchParams }) {
               return (
                 <tr key={c.id} className={c.activo ? '' : 'muted'}>
                   <td className="t-tit"><b>{c.entidad}</b>{c.descripcion && <div className="muted">{c.descripcion}</div>}
+                    {varias && <div className="muted">de {c.empresa_corta}</div>}
                     <Link href={`/creditos?editar=${c.id}#editar`} className="btn-sec btn-link mini" scroll={false}>✏️ Editar</Link></td>
                   <td className="muted">{TIPO[c.tipo]}</td>
                   <td className="n" data-label="Debía">{cop(c.saldo_inicial)}<div className="muted">{fecha(c.fecha_inicial)}</div></td>
@@ -110,7 +115,10 @@ export default async function Creditos({ searchParams }) {
       <div className="dos">
         <section className="caja">
           <h2>Registrar crédito o deuda</h2>
-          <FormAccion action={guardarCredito} boton="Registrar"><CamposCredito c={{ fecha_inicial: `${mes}-01` }} /></FormAccion>
+          <FormAccion action={guardarCredito} boton="Registrar">
+            {varias && <label>¿De qué empresa es?<select name="empresa_id" defaultValue={empresa.id}>
+              {ctx.empresas.filter(x => ids.includes(x.id)).map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></label>}
+            <CamposCredito c={{ fecha_inicial: `${mes}-01` }} /></FormAccion>
           {creditos.length > 0 && <p className="muted">Para cambiar un crédito que ya existe (cuota, tasa, “la cuota cambia cada mes”…), toca <b>✏️ Editar</b> en la tabla de arriba.</p>}
         </section>
         <section className="caja">
@@ -118,7 +126,7 @@ export default async function Creditos({ searchParams }) {
           <p className="muted" style={{ marginTop: 0 }}>Compras con la tarjeta de crédito, un nuevo desembolso o intereses cobrados.</p>
           {creditos.length === 0 ? <Vacio>Primero registra un crédito.</Vacio> : (
             <FormAccion action={agregarCargo} boton="Registrar">
-              <label>Crédito<select name="credito_id" required>{activos.map(c => <option key={c.id} value={c.id}>{c.entidad}{c.descripcion ? ` · ${c.descripcion}` : ''}</option>)}</select></label>
+              <label>Crédito<select name="credito_id" required>{activos.map(c => <option key={c.id} value={c.id}>{c.entidad}{c.descripcion ? ` · ${c.descripcion}` : ''}{varias ? ` (de ${c.empresa_corta})` : ''}</option>)}</select></label>
               <label>Fecha<input type="date" name="fecha" defaultValue={hoy} required /></label>
               <label>Valor<input name="monto" inputMode="numeric" required /></label>
               <label>¿Para qué fue?<select name="destino" defaultValue="mercancia">{Object.entries(DESTINO).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>

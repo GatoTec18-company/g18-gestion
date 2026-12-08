@@ -54,9 +54,9 @@ const TIPOS = {
     ] };
   },
   async creditos(ctx) {
-    const filas = await sql(`select entidad, tipo, descripcion, saldo_inicial, fecha_inicial, cargos, pagado, intereses, saldo, cuota, dia_pago, activo
-      from v_creditos where empresa_id = $1 order by activo desc, saldo desc`, [ctx.empresaId]);
-    return { permiso: 'creditos', nombre: 'creditos_y_bancos', secciones: [{ columnas: [['Entidad', 'entidad'], ['Tipo', 'tipo'], ['Descripción', 'descripcion'],
+    const filas = await sql(`select e.nombre empresa, v.entidad, v.tipo, v.descripcion, v.saldo_inicial, v.fecha_inicial, v.cargos, v.pagado, v.intereses, v.saldo, v.cuota, v.dia_pago, v.activo
+      from v_creditos v join empresas e on e.id = v.empresa_id where v.empresa_id = any($1) order by v.activo desc, v.saldo desc`, [ctx.empresasCon('creditos')]);
+    return { permiso: 'creditos', nombre: 'creditos_y_bancos', secciones: [{ columnas: [['Empresa', 'empresa'], ['Entidad', 'entidad'], ['Tipo', 'tipo'], ['Descripción', 'descripcion'],
       ['Debía', 'saldo_inicial'], ['A la fecha', 'fecha_inicial'], ['Aumentos', 'cargos'], ['Capital pagado', 'pagado'], ['Intereses pagados', 'intereses'], ['Saldo', 'saldo'],
       ['Cuota', 'cuota'], ['Día de pago', 'dia_pago'], ['Activo', f => f.activo ? 'sí' : 'no']], filas }] };
   },
