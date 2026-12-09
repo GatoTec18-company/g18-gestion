@@ -23,7 +23,7 @@ export function SelectorMes({ mes, ruta }) {
 const TONOS = {
   'OK': 'verde', 'EN PLAZO': 'verde', 'Pagado': 'verde', 'Aplicado en factura': 'verde',
   'ATRASADO': 'rojo', 'Vencido': 'rojo', 'FALTA VALOR': 'ambar', 'POR PEDIR': 'ambar', 'Parcial': 'ambar',
-  'Por vencer': 'ambar', 'ENTREGA PRÓXIMA': 'ambar', 'Pagado: falta aplicar en factura': 'azul',
+  'Por vencer': 'ambar', 'ENTREGA PRÓXIMA': 'ambar', 'EN TIENDA': 'azul', 'Pagado: falta aplicar en factura': 'azul',
   'Por confirmar': 'ambar', 'Pendiente': 'gris', 'CANCELADO': 'gris',
   'Por revisar': 'ambar', 'Sin fecha de pago': 'gris', 'Pagada': 'verde', 'Vencida': 'rojo', 'Aprobada': 'verde', 'Rechazada': 'rojo',
   'Entregado': 'verde', 'Cerrada': 'verde', 'Esperando pago': 'azul', 'Por aplicar en factura': 'azul', 'Cancelado': 'gris',

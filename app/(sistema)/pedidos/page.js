@@ -36,7 +36,7 @@ export default async function Pedidos({ searchParams }) {
         <div className="kpi"><div className="et">Saldo por cobrar</div><div className="va">{cop(vigentes.reduce((s, p) => s + (p.saldo ?? 0), 0))}</div>
           <div className="de">{vigentes.filter(p => p.saldo > 0).length} pedidos con saldo</div></div>
         <div className="kpi"><div className="et">Requieren atención</div><div className="va">{cuenta('ATRASADO') + cuenta('FALTA VALOR')}</div>
-          <div className="de">{cuenta('ATRASADO')} atrasados · {cuenta('FALTA VALOR')} sin valor</div></div>
+          <div className="de">{cuenta('ATRASADO')} atrasados · {cuenta('FALTA VALOR')} sin valor{cuenta('EN TIENDA') > 0 && ` · ${cuenta('EN TIENDA')} en tienda por entregar`}</div></div>
       </section>
 
       <section className="caja">
