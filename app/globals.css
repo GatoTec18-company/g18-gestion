@@ -350,3 +350,8 @@ details > summary { cursor: pointer; color: var(--marca); font-weight: 600; font
 .aviso-cancelado { border-left: 4px solid #c0392b; }
 .cancelar-pedido summary { cursor: pointer; }
 .cancelar-pedido[open] summary { margin-bottom: 12px; }
+
+/* Historial de horas: separador de mes, días ya pagados más suaves y filas de pago resaltadas */
+.fila-mes td { background: var(--marca-claro); font-size: .85em; padding-top: 6px; padding-bottom: 6px; }
+tr.muted-suave td { opacity: .7; }
+tr.fila-pago td { background: var(--verde-f); }

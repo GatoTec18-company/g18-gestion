@@ -40,25 +40,33 @@ export default async function Horas({ searchParams }) {
   ]);
   const activas = personas.filter(p => p.activo);
   const t = k => personas.reduce((s, p) => s + Number(p[k]), 0);
-  const porPagar = personas.reduce((s, p) => s + Math.max(0, p.ganado - p.pagado), 0);
+  const porPagar = personas.reduce((s, p) => s + Math.max(0, Math.round(p.ganado - p.pagado)), 0);
   const filtro = personas.find(p => p.id === sp.persona);
-  // Hoja de una persona, como en el Excel: horas y pagos del mes con el saldo acumulado
+  // Historial completo de una persona, como en el Excel: todas sus horas y pagos con el saldo acumulado.
+  // Cada pago dice qué días cubre (los trabajados desde el pago anterior).
   let hoja = null;
   if (filtro) {
-    const [antes, pagosPersona] = await Promise.all([
-      sql(`select coalesce((select sum(horas * valor_hora) from registro_horas where persona_id = $1 and fecha < $2), 0)
-             - coalesce((select sum(monto) from movimientos where persona_horas_id = $1 and tipo = 'egreso' and fecha < $2), 0)
-             - coalesce((select sum(monto) from pagos_horas_fuera where persona_id = $1 and fecha < $2), 0) saldo`, [filtro.id, mesInicio]),
+    const [horasPersona, pagosPersona] = await Promise.all([
+      sql(`select * from registro_horas where persona_id = $1 order by fecha, entrada nulls last, creado_en`, [filtro.id]),
       sql(`select m.id, m.fecha, m.monto, m.concepto, 'caja' tipo, split_part(e.nombre, ' ', 1) empresa, m.creado_en from movimientos m join empresas e on e.id = m.empresa_id
-             where m.persona_horas_id = $1 and m.tipo = 'egreso' and date_trunc('month', m.fecha) = $2::date
+             where m.persona_horas_id = $1 and m.tipo = 'egreso'
            union all
-           select id, fecha, monto, nota, 'fuera', null, creado_en from pagos_horas_fuera where persona_id = $1 and date_trunc('month', fecha) = $2::date`, [filtro.id, mesInicio]),
+           select id, fecha, monto, nota, 'fuera', null, creado_en from pagos_horas_fuera where persona_id = $1`, [filtro.id]),
     ]);
-    const filas = [...registros.map(r => ({ ...r, clase: 'horas', valor: r.horas * r.valor_hora })),
-      ...pagosPersona.map(x => ({ ...x, clase: 'pago' }))]
-      .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || (a.clase === 'pago') - (b.clase === 'pago'));
-    let saldo = Number(antes[0].saldo);
-    hoja = { inicial: saldo, filas: filas.map(f => ({ ...f, saldo: (saldo += f.clase === 'horas' ? f.valor : -f.monto) })) };
+    const orden = [...horasPersona.map(r => ({ ...r, clase: 'horas', valor: r.horas * r.valor_hora })), ...pagosPersona.map(x => ({ ...x, clase: 'pago' }))]
+      .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || (a.clase === 'pago') - (b.clase === 'pago') || String(a.creado_en).localeCompare(String(b.creado_en)));
+    let saldo = 0, sinPagar = [];
+    const filas = orden.map(f => {
+      if (f.clase === 'horas') { saldo += f.valor; sinPagar.push(f); return { ...f, saldo }; }
+      saldo -= f.monto;
+      const cubre = sinPagar; sinPagar = [];
+      return { ...f, saldo, cubre: cubre.length ? { desde: cubre[0].fecha, hasta: cubre[cubre.length - 1].fecha, dias: cubre.length, horas: cubre.reduce((x, c) => x + Number(c.horas), 0) } : null };
+    });
+    saldo = Math.round(saldo);   // las horas con decimales dejan centavos sueltos
+    const pendientes = saldo > 0 ? sinPagar : [];
+    const sinPagarIds = new Set(pendientes.map(f => f.id));
+    hoja = { filas: filas.reverse().map(f => ({ ...f, pendiente: sinPagarIds.has(f.id) })), saldo, pendientes, dias: horasPersona.length,
+      horas: horasPersona.reduce((x, r) => x + Number(r.horas), 0) };
   }
 
   return (
@@ -77,19 +85,59 @@ export default async function Horas({ searchParams }) {
           <div className="de">Todo lo trabajado − todo lo pagado</div></div>
       </section>
 
+      {hoja && (
+        <section className="caja">
+          <h2>Historial de {filtro.nombre} <small>todas sus horas y pagos · <Link href={`/horas?mes=${mes}`}>cerrar</Link></small></h2>
+          {hoja.saldo > 0 ? (
+            <div className="aviso error" style={{ marginBottom: 12 }}>
+              Se le debe <b>{cop(hoja.saldo)}</b>{hoja.pendientes.length > 0 && <> por <b>{hoja.pendientes.length} {hoja.pendientes.length === 1 ? 'día' : 'días'}</b> sin pagar
+                ({hoja.pendientes.map(f => fecha(f.fecha).slice(0, 5)).join(', ')})</>}.</div>
+          ) : <div className="aviso ok" style={{ marginBottom: 12 }}>Está al día{hoja.saldo < 0 ? `: se le pagó ${cop(-hoja.saldo)} de más` : ''}. En total: {hoja.dias} días, {h(hoja.horas)}.</div>}
+          {hoja.filas.length === 0 ? <Vacio>Todavía no tiene horas anotadas.</Vacio> : (
+            <div className="tabla-cont"><table className="tarjetas">
+              <thead><tr><th>Fecha</th><th>Entrada</th><th>Salida</th><th className="n">Horas</th><th className="n">Valor turno</th><th className="n">Pago</th><th className="n">Saldo acumulado</th><th /></tr></thead>
+              <tbody>{hoja.filas.map((f, i) => {
+                const mesF = String(f.fecha).slice(0, 7), sep = i === 0 || String(hoja.filas[i - 1].fecha).slice(0, 7) !== mesF;
+                return [sep && <tr key={`m${mesF}`} className="fila-mes"><td colSpan={8}><b>{nombreMes(mesF)}</b></td></tr>,
+                  f.clase === 'horas' ? (
+                  <tr key={f.id} className={f.pendiente ? '' : 'muted-suave'}>
+                    <td className="nw" data-label="📅">{fecha(f.fecha)}{f.nota && <div className="muted">{f.nota}</div>}</td>
+                    <td data-label="Entrada">{hhmm(f.entrada) || '—'}</td><td data-label="Salida">{hhmm(f.salida) || '—'}</td>
+                    <td className="n" data-label="Horas">{h(f.horas)}</td><td className="n" data-label="Valor">{cop(f.valor)}</td>
+                    <td className="n" data-label="Pago">{f.pendiente ? <span className="neg">sin pagar</span> : <span className="pos">pagado</span>}</td>
+                    <td className={`n t-mon ${f.saldo > 0 ? 'neg' : ''}`}>{cop(f.saldo)}</td>
+                    <td className="t-acc"><FormAccion action={borrarHoras} boton="Borrar" className="mini" limpiar={false}
+                      confirmar={`¿Borrar las ${h(f.horas)} del ${fecha(f.fecha)}?`}><input type="hidden" name="id" value={f.id} /></FormAccion></td>
+                  </tr>) : (
+                  <tr key={f.id} className="fila-pago">
+                    <td className="nw" data-label="📅">{fecha(f.fecha)}</td>
+                    <td colSpan={4}><b>💵 Pago</b> <span className="muted">· {f.tipo === 'caja' ? `salió de ${f.empresa}` : 'por fuera de la caja'}
+                      {f.cubre ? ` · cubre del ${fecha(f.cubre.desde)} al ${fecha(f.cubre.hasta)} (${f.cubre.dias} ${f.cubre.dias === 1 ? 'día' : 'días'}, ${h(f.cubre.horas)})` : ''}
+                      {f.concepto ? ` · ${f.concepto}` : ''}</span></td>
+                    <td className="n pos" data-label="Pago"><b>{cop(f.monto)}</b></td>
+                    <td className={`n t-mon ${f.saldo > 0 ? 'neg' : ''}`}>{cop(f.saldo)}</td>
+                    <td className="t-acc">{f.tipo === 'fuera' ? <FormAccion action={borrarPagoFuera} boton="Borrar" className="mini" limpiar={false}
+                      confirmar={`¿Borrar el pago de ${cop(f.monto)} del ${fecha(f.fecha)}?`}><input type="hidden" name="id" value={f.id} /></FormAccion>
+                      : <Link href={`/libro/movimiento/${f.id}`} className="muted">ver</Link>}</td>
+                  </tr>)];
+              })}</tbody>
+            </table></div>)}
+        </section>)}
+
       <div className="dos">
         <section className="caja">
           <h2>Anotar horas</h2>
           {activas.length === 0 ? <Vacio>Primero agrega abajo a la persona (por ejemplo, Mateo).</Vacio>
-            : <AnotarHoras personas={activas.map(p => ({ id: p.id, nombre: p.nombre, valor_hora: p.valor_hora }))} hoy={hoy} valorGeneral={par.valorHora} />}
+            : <AnotarHoras personas={activas.map(p => ({ id: p.id, nombre: p.nombre, valor_hora: p.valor_hora, debe: Math.round(p.ganado - p.pagado) }))} hoy={hoy}
+                valorGeneral={par.valorHora} inicial={filtro?.id} mes={mes} />}
         </section>
         <section className="caja">
-          <h2>Cuánto se le debe a cada uno <small>toca un nombre para ver su hoja</small></h2>
+          <h2>Cuánto se le debe a cada uno <small>toca un nombre para ver su historial</small></h2>
           {personas.length === 0 ? <Vacio>Nadie todavía.</Vacio> : (
             <div className="tabla-cont"><table className="tarjetas">
               <thead><tr><th>Persona</th><th className="n">Horas del mes</th><th className="n">Valor hora</th><th className="n">Del mes</th><th className="n">Por pagar</th></tr></thead>
               <tbody>{personas.map(p => {
-                const debe = p.ganado - p.pagado;
+                const debe = Math.round(p.ganado - p.pagado);
                 return (
                   <tr key={p.id} className={p.activo ? '' : 'muted'}>
                     <td className="t-tit"><Link href={`/horas?mes=${mes}&persona=${p.id}`} className="link-editar"><b>{p.nombre}</b></Link></td>
@@ -104,39 +152,14 @@ export default async function Horas({ searchParams }) {
       </div>
 
       <section className="caja">
-        <h2>{filtro ? `Hoja de ${filtro.nombre} · ${nombreMes(mes)}` : `Horas de ${nombreMes(mes)}`} {filtro && <small><Link href={`/horas?mes=${mes}`}>ver todos</Link></small>}</h2>
-        {hoja ? (
-          <div className="tabla-cont"><table className="tarjetas">
-            <thead><tr><th>Fecha</th><th>Entrada</th><th>Salida</th><th className="n">Horas</th><th className="n">Valor turno</th><th className="n">Pago</th><th className="n">Saldo acumulado</th><th /></tr></thead>
-            <tbody>
-              <tr className="muted"><td colSpan={6}>Saldo que venía de antes</td><td className="n">{cop(hoja.inicial)}</td><td /></tr>
-              {hoja.filas.map(f => f.clase === 'horas' ? (
-                <tr key={f.id}>
-                  <td className="nw" data-label="📅">{fecha(f.fecha)}{f.nota && <div className="muted">{f.nota}</div>}</td>
-                  <td data-label="Entrada">{hhmm(f.entrada) || '—'}</td><td data-label="Salida">{hhmm(f.salida) || '—'}</td>
-                  <td className="n" data-label="Horas">{h(f.horas)}</td><td className="n" data-label="Valor">{cop(f.valor)}</td><td className="n" />
-                  <td className={`n t-mon ${f.saldo > 0 ? 'neg' : ''}`}>{cop(f.saldo)}</td>
-                  <td className="t-acc"><FormAccion action={borrarHoras} boton="Borrar" className="mini" limpiar={false}
-                    confirmar={`¿Borrar las ${h(f.horas)} del ${fecha(f.fecha)}?`}><input type="hidden" name="id" value={f.id} /></FormAccion></td>
-                </tr>) : (
-                <tr key={f.id} className="fila-pago">
-                  <td className="nw" data-label="📅">{fecha(f.fecha)}</td>
-                  <td colSpan={3} className="muted">{f.tipo === 'caja' ? `Pago · salió de ${f.empresa}` : `Pago por fuera${f.concepto ? ` · ${f.concepto}` : ''}`}</td>
-                  <td className="n" /><td className="n pos" data-label="Pago">{cop(f.monto)}</td>
-                  <td className={`n t-mon ${f.saldo > 0 ? 'neg' : ''}`}>{cop(f.saldo)}</td>
-                  <td className="t-acc">{f.tipo === 'fuera' ? <FormAccion action={borrarPagoFuera} boton="Borrar" className="mini" limpiar={false}
-                    confirmar={`¿Borrar el pago de ${cop(f.monto)} del ${fecha(f.fecha)}?`}><input type="hidden" name="id" value={f.id} /></FormAccion>
-                    : <Link href={`/libro/movimiento/${f.id}`} className="muted">ver</Link>}</td>
-                </tr>))}
-            </tbody>
-          </table></div>
-        ) : registros.length === 0 ? <Vacio>No hay horas anotadas este mes.</Vacio> : (
+        <h2>Horas de {nombreMes(mes)}{filtro ? ` · ${filtro.nombre}` : ''} <small>toca un nombre para ver todo su historial</small></h2>
+        {registros.length === 0 ? <Vacio>No hay horas anotadas este mes.</Vacio> : (
           <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>Fecha</th><th>Persona</th><th>Horario</th><th className="n">Horas</th><th className="n">Valor</th><th /></tr></thead>
             <tbody>{registros.map(r => (
               <tr key={r.id}>
                 <td className="nw" data-label="📅">{fecha(r.fecha)}</td>
-                <td className="t-tit"><b>{r.nombre}</b>{r.nota && <div className="muted">{r.nota}</div>}</td>
+                <td className="t-tit"><Link href={`/horas?mes=${mes}&persona=${r.persona_id}`} className="link-editar"><b>{r.nombre}</b></Link>{r.nota && <div className="muted">{r.nota}</div>}</td>
                 <td data-label="Horario">{r.entrada ? `${hhmm(r.entrada)} – ${hhmm(r.salida)}` : <span className="muted">—</span>}</td>
                 <td className="n" data-label="Horas">{h(r.horas)}</td>
                 <td className="n t-mon">{cop(r.horas * r.valor_hora)}<div className="muted">{cop(r.valor_hora)}/h</div></td>
@@ -154,7 +177,7 @@ export default async function Horas({ searchParams }) {
           <h2>Registrar pago</h2>
           {activas.length === 0 ? <Vacio>Primero agrega a la persona.</Vacio> : <>
               <FormAccion action={pagarHoras} boton="Registrar pago">
-                <label>Persona<select name="persona_id" required>{activas.map(p => <option key={p.id} value={p.id}>{p.nombre} · debe {cop(Math.max(0, p.ganado - p.pagado))}</option>)}</select></label>
+                <label>Persona<select name="persona_id" required>{activas.map(p => <option key={p.id} value={p.id}>{p.nombre} · debe {cop(Math.max(0, Math.round(p.ganado - p.pagado)))}</option>)}</select></label>
                 <label>Valor pagado<input name="monto" inputMode="numeric" required placeholder="0" /></label>
                 <label>Fecha<input type="date" name="fecha" defaultValue={hoy} required /></label>
                 {ctx.puede('libro') ? <>

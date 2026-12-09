@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import Link from 'next/link';
 import FormAccion from './FormAccion';
 import { anotarHoras } from '@/servidor/horas';
 
@@ -12,8 +13,8 @@ function entre(a, b) {
 }
 
 // Anotar el día de trabajo: entrada y salida (calcula las horas) o el total de horas
-export default function AnotarHoras({ personas, hoy, valorGeneral }) {
-  const [persona, setPersona] = useState(personas[0]?.id ?? '');
+export default function AnotarHoras({ personas, hoy, valorGeneral, inicial, mes }) {
+  const [persona, setPersona] = useState(personas.some(x => x.id === inicial) ? inicial : personas[0]?.id ?? '');
   const [entrada, setEntrada] = useState('');
   const [salida, setSalida] = useState('');
   const [total, setTotal] = useState('');
@@ -23,7 +24,9 @@ export default function AnotarHoras({ personas, hoy, valorGeneral }) {
   return (
     <FormAccion action={anotarHoras} boton="Anotar horas" limpiar={false}>
       <label>Persona<select name="persona_id" value={persona} onChange={e => setPersona(e.target.value)} required>
-        {personas.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></label>
+        {personas.map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select>
+        {p && <small><span className={p.debe > 0 ? 'neg' : 'pos'}>{p.debe > 0 ? `Se le debe ${cop(p.debe)}` : 'Al día'}</span>
+          {inicial !== p.id && <> · <Link href={`/horas?mes=${mes}&persona=${p.id}`}>ver su historial</Link></>}</small>}</label>
       <label>Fecha<input type="date" name="fecha" defaultValue={hoy} required /></label>
       <label>Entrada<input type="time" name="entrada" value={entrada} onChange={e => setEntrada(e.target.value)} /></label>
       <label>Salida<input type="time" name="salida" value={salida} onChange={e => setSalida(e.target.value)} /></label>
