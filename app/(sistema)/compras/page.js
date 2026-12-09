@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { sql } from '@/lib/db';
 import { requerir } from '@/lib/sesion';
 import { hoy as hoyCol } from '@/lib/fechas';
+import { NOMBRE_ESTADO_PEDIDO } from '@/lib/enlaceCompras';
 import { cop, fecha } from '@/lib/formato';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
@@ -25,7 +26,7 @@ export default async function Compras({ searchParams }) {
   const empresas = ctx.empresas.filter(x => conLibro.includes(x.id));
   const vista = VISTAS.some(([k]) => k === ctx.sp.ver) ? ctx.sp.ver : 'pagar';
   const [todas, cuentas, bolsillos, categorias, pedidos, conectado] = await Promise.all([
-    sql(`select c.*, m.monto pagado, m.fecha fecha_pago, cu.nombre cuenta, b.codigo bolsillo, x.nombre empresa, p.numero pedido_numero, cl.nombre cliente
+    sql(`select c.*, m.monto pagado, m.fecha fecha_pago, cu.nombre cuenta, b.codigo bolsillo, x.nombre empresa, p.numero pedido_numero, p.estado pedido_estado, cl.nombre cliente
          from compras c left join movimientos m on m.id = c.movimiento_id left join cuentas cu on cu.id = m.cuenta_id
          left join bolsillos b on b.id = m.bolsillo_id left join empresas x on x.id = c.empresa_id left join pedidos p on p.id = c.pedido_id left join terceros cl on cl.id = p.cliente_id
          order by c.fecha desc, c.creado_en desc limit 300`),
@@ -79,7 +80,8 @@ export default async function Compras({ searchParams }) {
                 </div>
                 <div className="tv-datos">
                   {c.entrega_estimada && c.estado !== 'entregado' && <span>Llega: <b>{fecha(c.entrega_estimada)}</b></span>}
-                  {c.pedido_numero && <span>Para el pedido de cliente <Link href={`/pedidos/${c.pedido_id}`}><b>{c.pedido_numero}</b></Link>{c.cliente ? ` · ${c.cliente}` : ''}</span>}
+                  {c.pedido_numero && <span>Para el pedido de cliente <Link href={`/pedidos/${c.pedido_id}`}><b>{c.pedido_numero}</b></Link>{c.cliente ? ` · ${c.cliente}` : ''}
+                    {' · '}el pedido está <b>{NOMBRE_ESTADO_PEDIDO[c.pedido_estado]}</b></span>}
                   {c.movimiento_id && <span className="pos">✓ Pagado {cop(c.pagado)} el {fecha(c.fecha_pago)} · {c.empresa} · {c.cuenta} · bolsillo {c.bolsillo}</span>}
                   {c.pago_aparte && <span className="pos">✓ Ya estaba registrada en el Libro diario</span>}
                   {c.nota && <span className="muted">{c.nota}</span>}

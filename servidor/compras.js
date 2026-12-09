@@ -2,7 +2,7 @@
 import { transaccion } from '@/lib/db';
 import { fechaValida, monto, texto } from '@/lib/entrada';
 import { accion, exigir } from './comun';
-import { enlazarCompra } from '@/lib/enlaceCompras';
+import { avisoPedido, enlazarCompra } from '@/lib/enlaceCompras';
 
 const ESTADOS = ['pedido', 'enviado', 'entregado', 'cancelado'];
 const fechaDe = (fd, k) => { const f = String(fd.get(k) ?? ''); return fechaValida(f) ? f : null; };
@@ -73,6 +73,7 @@ export const marcarVariasYaRegistradas = accion('compras', async (ctx, fd) => {
 // Decir para qué pedido de cliente fue la compra (los vendedores crean el pedido sin el número de la tienda)
 export const enlazarCompraPedido = accion('compras', async (ctx, fd) => {
   const id = texto(fd.get('compra_id')), pedido = texto(fd.get('pedido_id'));
+  let aviso = '';
   await transaccion(async q => {
     const [c] = await q('select pedido_id, movimiento_id from compras where id = $1', [id]);
     exigir(c, 'Compra no encontrada.');
@@ -80,9 +81,9 @@ export const enlazarCompraPedido = accion('compras', async (ctx, fd) => {
     if (c.pedido_id && c.pedido_id !== pedido) await q(`update pedidos set orden_proveedor = null where id = $1 and orden_proveedor = (select numero_pedido from compras where id = $2)`, [c.pedido_id, id]);
     await q('update compras set pedido_id = $2, actualizado_en = now() where id = $1', [id, pedido]);
     if (c.movimiento_id) await q('update movimientos set pedido_id = $2 where id = $1', [c.movimiento_id, pedido]);
-    if (pedido) await enlazarCompra(q, id);
+    if (pedido) aviso = avisoPedido(await enlazarCompra(q, id));
   }, ctx.usuario.id);
-  return { ok: true, mensaje: pedido ? 'Listo: la compra quedó en el pedido y el pedido pasó a comprado.' : 'La compra ya no está ligada a ningún pedido.' };
+  return { ok: true, mensaje: pedido ? `Listo: la compra quedó en el pedido.${aviso}` : 'La compra ya no está ligada a ningún pedido.' };
 });
 
 export const quitarPagoCompra = accion('compras', async (ctx, fd) => {
@@ -102,19 +103,20 @@ export const guardarCompra = accion('compras', async (ctx, fd) => {
   const estado = ESTADOS.includes(fd.get('estado')) ? fd.get('estado') : 'pedido';
   const datos = [texto(fd.get('producto'))?.slice(0, 200) ?? null, monto(fd.get('total')), estado, fechaDe(fd, 'entrega_estimada'),
     texto(fd.get('numero_pedido')), texto(fd.get('nota'))];
+  let aviso = '';
   await transaccion(async q => {
     if (id) {
       exigir((await q('select 1 from compras where id = $1', [id])).length, 'Compra no encontrada.');
       await q(`update compras set producto=$2, total=$3, estado=$4, entrega_estimada=$5, numero_pedido=coalesce($6, numero_pedido), nota=$7, actualizado_en=now() where id=$1`, [id, ...datos]);
-      await enlazarCompra(q, id);
+      aviso = avisoPedido(await enlazarCompra(q, id));
     } else {
       exigir(datos[0], 'Escribe qué se compró.');
       const [n] = await q(`insert into compras (producto, total, estado, entrega_estimada, numero_pedido, nota, tienda, fecha, origen)
                values ($1,$2,$3,$4,$5,$6,$7,$8,'manual') returning id`, [...datos, texto(fd.get('tienda')) ?? 'Amazon', fechaDe(fd, 'fecha') ?? new Date().toISOString().slice(0, 10)]);
-      await enlazarCompra(q, n.id);   // si el número está en un pedido de cliente, se enlazan
+      aviso = avisoPedido(await enlazarCompra(q, n.id));   // si el número está en un pedido de cliente, se enlazan
     }
   }, ctx.usuario.id);
-  return { ok: true, mensaje: id ? 'Compra actualizada.' : 'Compra agregada.' };
+  return { ok: true, mensaje: (id ? 'Compra actualizada.' : 'Compra agregada.') + aviso };
 });
 
 export const borrarCompra = accion('compras', async (ctx, fd) => {
