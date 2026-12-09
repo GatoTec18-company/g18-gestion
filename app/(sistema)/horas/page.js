@@ -69,7 +69,7 @@ export default async function Horas({ searchParams }) {
 
       <section className="kpis">
         <div className="kpi"><div className="et">Valor de la hora</div><div className="va">{cop(par.valorHora)}</div>
-          <div className="de">Mínimo {cop(par.salario)} ÷ {par.horasMes} h</div></div>
+          <div className="de">Mínimo {cop(par.salario)} ÷ 30 días = {cop(par.salario / 30)} el día ÷ {String(Math.round(par.horasMes / 30 * 100) / 100).replace('.', ',')} h</div></div>
         <div className="kpi"><div className="et">Horas en {nombreMes(mes)}</div><div className="va">{h(t('horas_mes'))}</div>
           <div className="de">{cop(t('valor_mes'))}</div></div>
         <div className="kpi"><div className="et">Pagado en {nombreMes(mes)}</div><div className="va">{cop(t('pagado_mes'))}</div></div>
@@ -200,7 +200,9 @@ export default async function Horas({ searchParams }) {
               <input name="horas_mes" defaultValue={par.horasMes} inputMode="decimal" title="Horas de trabajo al mes" style={{ width: 70 }} />
               <span className="muted">horas al mes</span>
             </FormAccion>
-            <p className="muted">La hora = salario mínimo ÷ horas de trabajo al mes. Con la jornada de 42 horas a la semana son 210 horas al mes.
+            <p className="muted">Cómo se calcula: salario mínimo ÷ 30 días = valor del día. Con la jornada de 42 horas a la semana en 6 días son 7 horas al día,
+              así que la hora = valor del día ÷ 7 (es lo mismo que el mínimo ÷ 210 horas al mes).
+              Ej. {cop(par.salario)} ÷ 30 = {cop(par.salario / 30)} el día ÷ 7 = <b>{cop(par.salario / 30 / 7)}</b> la hora.
               Si cambia el mínimo, las horas ya anotadas conservan el valor que tenían.</p>
           </>}
         </section>
