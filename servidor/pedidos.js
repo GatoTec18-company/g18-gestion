@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { transaccion, uno } from '@/lib/db';
 import { clienteId, fechaValida, monto, texto } from '@/lib/entrada';
 import { accion, deLaEmpresa, empresaElegida, empresaPermitida, exigir } from './comun';
-import { enlazarPedido, reflejarEnCompras } from '@/lib/enlaceCompras';
+import { compraDesdePedido, enlazarPedido, reflejarEnCompras } from '@/lib/enlaceCompras';
 import { MOTIVOS_CANCELACION } from '@/lib/cancelacion';
 
 const orden = fd => texto(fd.get('orden_proveedor'))?.slice(0, 60) ?? null;
@@ -89,7 +89,7 @@ export const actualizarPedido = accion('pedidos', async (ctx, fd) => {
   const estado = texto(fd.get('estado'));
   exigir(ESTADOS.includes(estado), 'Estado no válido.');
   exigir(estado !== 'cancelado', 'Para cancelar el pedido usa el botón “Cancelar pedido” (pide el motivo y qué pasa con lo abonado).');
-  let compras = 0;
+  let compras = 0, nueva = false;
   await transaccion(async q => {
     const empresa = await empresaPermitida(q, 'pedidos', id, ctx, 'pedidos');
     const prov = texto(fd.get('proveedor_id'));
@@ -104,8 +104,11 @@ export const actualizarPedido = accion('pedidos', async (ctx, fd) => {
        texto(fd.get('observaciones')), fechaValida(fd.get('fecha_entrega_real')) ? fd.get('fecha_entrega_real') : null, orden(fd)]);
     if (orden(fd) && orden(fd) !== antes.orden_proveedor) await enlazarPedido(q, id);
     if (estado !== antes.estado) compras = await reflejarEnCompras(q, id, estado);
+    // Ya se pidió: si no tiene compra, aparece en Compras para seguirla y registrar el pago
+    if (antes.estado === 'por_pedir' && estado !== 'por_pedir') nueva = await compraDesdePedido(q, id);
   }, ctx.usuario.id);
-  return { ok: true, mensaje: 'Pedido actualizado.' + (compras ? ` Su compra enlazada también se actualizó (${compras === 1 ? '1 compra' : `${compras} compras`}).` : '') };
+  return { ok: true, mensaje: 'Pedido actualizado.' + (nueva ? ' Ya está en Compras para registrar de dónde se pagó.'
+    : compras ? ` Su compra enlazada también se actualizó (${compras === 1 ? '1 compra' : `${compras} compras`}).` : '') };
 });
 
 export const guardarItem = accion('pedidos', async (ctx, fd) => {
