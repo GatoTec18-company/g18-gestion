@@ -32,6 +32,17 @@ export const guardarPersonaHoras = accion('horas', async (ctx, fd) => {
     const [otro] = await q('select id from personal_horas where nombre = $1 and id is distinct from $2', [nombre, id]);
     exigir(!otro, `Ya hay alguien llamado ${nombre}.`);
     if (id) await q('update personal_horas set nombre = $2, valor_hora = $3, activo = $4 where id = $1', [id, nombre, valor, fd.get('activo') === 'on']);
+    // Usuario con el que la persona entra a ver su saldo (solo quien maneja la configuración lo cambia)
+    if (id && fd.has('usuario_id') && ctx.puede('configuracion')) {
+      const usuario = texto(fd.get('usuario_id'));
+      if (usuario) {
+        const [u] = await q('select 1 from miembros where user_id = $1 and activo', [usuario]);
+        exigir(u, 'Usuario no encontrado.');
+        const [ya] = await q('select nombre from personal_horas where usuario_id = $1 and id <> $2', [usuario, id]);
+        exigir(!ya, `Ese usuario ya está ligado a ${ya?.nombre}.`);
+      }
+      await q('update personal_horas set usuario_id = $2 where id = $1', [id, usuario]);
+    }
     else await q('insert into personal_horas (nombre, valor_hora) values ($1, $2)', [nombre, valor]);
   }, ctx.usuario.id);
   return { ok: true, mensaje: id ? 'Datos guardados.' : `${nombre} agregado.` };

@@ -1,8 +1,12 @@
+import { redirect } from 'next/navigation';
+import { sql } from '@/lib/db';
 import { contexto } from '@/lib/sesion';
 import { Encabezado } from '@/components/ui/Comunes';
 
 export default async function SinPermiso({ searchParams }) {
-  await contexto(searchParams);
+  const ctx = await contexto(searchParams);
+  // Quien se paga por horas y no tiene otros permisos entra directo a ver su saldo
+  if ((await sql('select 1 from personal_horas where usuario_id = $1', [ctx.usuario.id])).length) redirect('/mis-horas');
   return (
     <>
       <Encabezado titulo="Sin acceso" />

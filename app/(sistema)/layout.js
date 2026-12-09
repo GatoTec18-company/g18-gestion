@@ -26,7 +26,8 @@ const MENU = [
     ['/proveedores', 'Proveedores', 'proveedores', '🏭'],
     ['/creditos', 'Créditos y bancos', 'creditos', '🏦'],
     ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos', '📌'],
-    ['/horas', 'Horas trabajadas', 'horas', '⏱️']]],
+    ['/horas', 'Horas trabajadas', 'horas', '⏱️'],
+    ['/mis-horas', 'Mis horas', 'mis_horas', '⏱️']]],
   ['Análisis', [
     ['/proyeccion', '¿Me alcanza la plata?', 'reportes', '🔮'],
     ['/reportes', 'Reportes', 'reportes', '📊'],
@@ -36,11 +37,13 @@ const MENU = [
     ['/configuracion', 'Configuración', 'configuracion', '⚙️']]],
 ];
 // Barra de abajo en el celular: las 4 primeras que la persona pueda ver, en este orden; lo demás va en "Más"
-const BARRA = ['/', '/libro', '/pedidos', '/compras', '/ventas', '/cartera', '/clientes', '/alertas'];
+const BARRA = ['/mis-horas', '/', '/libro', '/pedidos', '/compras', '/ventas', '/cartera', '/clientes', '/alertas'];
 
 export default async function Sistema({ children }) {
   const ctx = await contexto();
-  const ve = p => p === 'admin' ? ctx.esAdmin : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision'));
+  // "Mis horas" solo para quien está ligado a alguien del personal por horas
+  const misHoras = (await sql('select 1 from personal_horas where usuario_id = $1', [ctx.usuario.id])).length > 0;
+  const ve = p => p === 'admin' ? ctx.esAdmin : p === 'mis_horas' ? misHoras : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision'));
   const grupos = MENU.map(([t, its]) => [t, its.filter(([, , p]) => ve(p))]).filter(([, its]) => its.length);
   const avisos = await alertasRapidas(ctx);
   const rojas = avisos.filter(a => a.nivel === 'rojo').length;
