@@ -99,6 +99,20 @@ const TIPOS = {
       ['Entregado', 'cantidad'], ['Disponible', 'disponible'], ['Costo unitario', 'costo_unitario'], ['Precio pactado', 'precio_pactado'],
       ['Valor pactado disponible', f => f.disponible * f.precio_pactado], ['Precio sugerido', 'precio_sugerido'], ['Seriales', 'seriales']], filas }] };
   },
+  async consig_ventas(ctx) {
+    const ids = [...new Set(['consignacion_ver', 'consignacion', 'consignacion_autorizar'].flatMap(p => ctx.empresasCon(p)))];
+    const filas = await sql(`select 'RV-' || lpad(v.numero::text, 4, '0') reporte, v.fecha, v.estado, v.origen, c.codigo, c.nombre consignatario, split_part(em.nombre, ' ', 1) empresa,
+        p.codigo producto_cod, p.descripcion, 'ENT-' || lpad(e.numero::text, 4, '0') entrega, vl.cantidad, vl.precio_venta, vl.descuento, vl.impuesto, vl.precio_pactado,
+        l.costo_unitario, array_to_string(vl.seriales, ', ') seriales, case when vl.liquidacion_id is null then 'No' else 'Sí' end liquidada
+      from consig_venta_lineas vl join consig_ventas v on v.id = vl.venta_id join consig_entrega_lineas l on l.id = vl.linea_id join consig_entregas e on e.id = l.entrega_id
+      join consignatarios c on c.id = v.consignatario_id join productos p on p.id = vl.producto_id join empresas em on em.id = v.empresa_id
+      where v.empresa_id = any($1) order by v.fecha desc, v.numero desc`, [ids]);
+    return { permiso: ids.length ? null : 'consignacion', nombre: 'ventas_consignacion', secciones: [{ columnas: [['Reporte', 'reporte'], ['Fecha', 'fecha'], ['Estado', 'estado'],
+      ['Origen', 'origen'], ['Código', 'codigo'], ['Consignatario', 'consignatario'], ['Empresa', 'empresa'], ['Código producto', 'producto_cod'], ['Producto', 'descripcion'],
+      ['Entrega', 'entrega'], ['Cantidad', 'cantidad'], ['Precio venta', 'precio_venta'], ['Descuento', 'descuento'], ['Impuesto', 'impuesto'],
+      ['Total venta', f => f.cantidad * f.precio_venta - f.descuento + f.impuesto], ['Precio pactado', 'precio_pactado'], ['Nos debe', f => f.cantidad * f.precio_pactado],
+      ['Costo', f => f.cantidad * f.costo_unitario], ['Seriales', 'seriales'], ['Liquidada', 'liquidada']], filas }] };
+  },
   async cierre(ctx, mes) {
     const r = await resumenMes(ctx.empresaId, `${mes}-01`);
     const kv = [['Ventas', r.ventas], ['  Efectivo', r.ventasEfectivo], ['  Cuentas', r.ventasBanco], ['Egresos', r.egresos], ['Flujo neto', r.flujo],

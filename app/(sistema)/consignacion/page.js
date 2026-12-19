@@ -3,13 +3,15 @@ import { redirect } from 'next/navigation';
 import { sql } from '@/lib/db';
 import { contexto } from '@/lib/sesion';
 import { cop, fecha, num } from '@/lib/formato';
-import { empresasConsignacion, ESTADOS_ENTREGA, inventarioPorLinea, numeroDoc } from '@/lib/consignacion';
+import { empresasConsignacion, enlaceDoc, ESTADOS_DOC, ESTADOS_ENTREGA, inventarioPorLinea, numeroDoc, TIPOS_DOC } from '@/lib/consignacion';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import Acciones from '@/components/ui/Acciones';
 import FormAccion from '@/components/formularios/FormAccion';
 import { guardarConsignatario, guardarProducto } from '@/servidor/consignacion';
 
-const PESTANAS = [['resumen', 'Resumen'], ['entregas', 'Entregas'], ['productos', 'Productos'], ['consignatarios', 'Consignatarios'], ['movimientos', 'Movimientos']];
+const PESTANAS = [['resumen', 'Resumen'], ['entregas', 'Entregas'], ['ventas', 'Ventas'], ['devoluciones', 'Devoluciones'], ['conciliaciones', 'Conciliaciones'],
+  ['productos', 'Productos'], ['consignatarios', 'Consignatarios'], ['movimientos', 'Movimientos']];
+const DOC_TAB = { ventas: 'rv', devoluciones: 'dev', conciliaciones: 'aj' };
 const Estado = ({ e }) => <span className={`chip ${ESTADOS_ENTREGA[e][1]}`}>{ESTADOS_ENTREGA[e][0]}</span>;
 const TIPO_MOV = { entrega: 'Entrega', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste', reversion: 'Reversión' };
 
@@ -31,7 +33,11 @@ export default async function Consignacion({ searchParams }) {
       coalesce(i.disponible, 0)::int disponible, coalesce(i.valor_pactado, 0) valor_pactado, coalesce(i.valor_costo, 0) valor_costo,
       (select count(*)::int from consig_entregas e where e.consignatario_id = c.id and e.estado = 'borrador') borradores,
       (select count(*)::int from consig_entregas e where e.consignatario_id = c.id and e.estado = 'autorizada') sin_recibir,
-      (select max(fecha) from consig_entregas e where e.consignatario_id = c.id and e.estado in ('autorizada', 'recibida')) ultima
+      (select max(fecha) from consig_entregas e where e.consignatario_id = c.id and e.estado in ('autorizada', 'recibida')) ultima,
+      (select count(*)::int from consig_ventas v where v.consignatario_id = c.id and v.estado = 'reportado') ventas_pend,
+      (select count(*)::int from consig_devoluciones d where d.consignatario_id = c.id and d.estado = 'registrada') dev_pend,
+      (select count(*)::int from consig_conciliaciones a where a.consignatario_id = c.id and a.estado = 'abierta') aj_pend,
+      coalesce((select sum(venta_pendiente) from v_consig_lineas l where l.consignatario_id = c.id), 0)::int comprometido
     from consignatarios c left join terceros t on t.id = c.tercero_id
     left join (select consignatario_id, sum(disponible) disponible, sum(valor_pactado) valor_pactado, sum(valor_costo) valor_costo
                from v_consig_inventario group by consignatario_id) i on i.consignatario_id = c.id
@@ -56,6 +62,8 @@ export default async function Consignacion({ searchParams }) {
         <div className="kpi"><div className="et">Valor a costo</div><div className="va">{cop(tot('valor_costo'))}</div><div className="de">Nuestro costo de esa mercancía</div></div>
         <div className="kpi"><div className="et">Entregas pendientes</div><div className={`va ${tot('borradores') + tot('sin_recibir') ? 'neg' : ''}`}>{tot('borradores') + tot('sin_recibir')}</div>
           <div className="de">{tot('borradores')} por autorizar · {tot('sin_recibir')} sin confirmar recepción</div></div>
+        <div className="kpi"><div className="et">Por revisar</div><div className={`va ${tot('ventas_pend') + tot('dev_pend') + tot('aj_pend') ? 'neg' : ''}`}>{tot('ventas_pend') + tot('dev_pend') + tot('aj_pend')}</div>
+          <div className="de">{tot('ventas_pend')} ventas · {tot('dev_pend')} devoluciones · {tot('aj_pend')} conteos · {tot('comprometido')} und. comprometidas</div></div>
       </section>
       <section className="caja">
         <h2>Inventario consignado por consignatario <small>calculado del kardex: nadie lo edita a mano</small></h2>
@@ -70,7 +78,10 @@ export default async function Consignacion({ searchParams }) {
                 {variasEmpresas && <td>{empresaCorta(t.empresa_id)}</td>}<td>{t.ciudad ?? '—'}</td>
                 <td className="n">{num(t.disponible)}</td><td className="n">{cop(t.valor_pactado)}</td><td className="n">{cop(t.valor_costo)}</td>
                 <td>{t.ultima ? fecha(t.ultima) : '—'}</td>
-                <td>{t.borradores > 0 && <span className="chip gris">{t.borradores} borrador</span>} {t.sin_recibir > 0 && <span className="chip ambar">{t.sin_recibir} sin recibir</span>}</td>
+                <td>{t.borradores > 0 && <span className="chip gris">{t.borradores} borrador</span>} {t.sin_recibir > 0 && <span className="chip ambar">{t.sin_recibir} sin recibir</span>}
+                  {t.ventas_pend > 0 && <> <Link className="chip ambar" href={`/consignacion?tab=ventas&c=${t.id}&estado=reportado`}>{t.ventas_pend} venta por aprobar</Link></>}
+                  {t.dev_pend > 0 && <> <Link className="chip ambar" href={`/consignacion?tab=devoluciones&c=${t.id}&estado=registrada`}>{t.dev_pend} devolución por recibir</Link></>}
+                  {t.aj_pend > 0 && <> <Link className="chip ambar" href={`/consignacion?tab=conciliaciones&c=${t.id}&estado=abierta`}>{t.aj_pend} conteo por autorizar</Link></>}</td>
               </tr>))}</tbody>
           </table></div>)}
       </section>
@@ -114,6 +125,45 @@ export default async function Consignacion({ searchParams }) {
             <tr key={e.id}><td><Link href={`/consignacion/entregas/${e.id}`}><b>{numeroDoc('ENT', e.numero)}</b></Link></td><td>{fecha(e.fecha)}</td>
               <td>{e.codigo} · {e.nombre}</td>{variasEmpresas && <td>{empresaCorta(e.empresa_id)}</td>}<td className="n">{e.unidades ?? 0}</td>
               <td className="n">{cop(e.total)}</td><td><Estado e={e.estado} /></td></tr>))}</tbody>
+        </table></div>)}
+    </section>;
+  }
+
+  if (DOC_TAB[tab]) {
+    const tipo = DOC_TAB[tab], T = TIPOS_DOC[tipo], E = ESTADOS_DOC[tipo];
+    const estado = Object.keys(E).includes(sp.estado) ? sp.estado : null;
+    const resumen = { rv: `(select sum(cantidad)::int from consig_venta_lineas x where x.venta_id = d.id) unidades,
+                           (select sum(cantidad * precio_pactado) from consig_venta_lineas x where x.venta_id = d.id) valor, d.origen detalle`,
+                      dev: `(select sum(cantidad)::int from consig_devolucion_lineas x where x.devolucion_id = d.id) unidades, null::numeric valor, d.motivo detalle`,
+                      aj: `(select count(*)::int from consig_conciliacion_lineas x where x.conciliacion_id = d.id and x.diferencia <> 0) unidades, null::numeric valor, d.contado_por detalle` }[tipo];
+    const docs = await sql(`select d.id, d.numero, d.fecha, d.estado, d.empresa_id, c.nombre, c.codigo, ${resumen}
+      from ${T.tabla} d join consignatarios c on c.id = d.consignatario_id
+      where d.empresa_id = any($1) and ($2::uuid is null or d.consignatario_id = $2) and ($3::text is null or d.estado = $3)
+      order by d.fecha desc, d.numero desc limit 300`, [ids, sel?.id ?? null, estado]);
+    const enlace = est => `/consignacion?tab=${tab}${sel ? `&c=${sel.id}` : ''}${est ? `&estado=${est}` : ''}`;
+    const nuevo = { rv: '+ Registrar venta', dev: '+ Registrar devolución', aj: '+ Nuevo conteo' }[tipo];
+    const ayuda = { rv: 'la tienda reporta → nosotros aprobamos o rechazamos; lo aprobado queda por liquidar',
+                    dev: 'la tienda o nosotros la registramos → sale del inventario cuando la recibimos',
+                    aj: 'conteo físico contra el sistema → las diferencias se ajustan cuando se autorizan' }[tipo];
+    const colUnd = { rv: 'Unidades', dev: 'Unidades', aj: 'Diferencias' }[tipo];
+    const colDet = { rv: 'Origen', dev: 'Motivo', aj: 'Contó' }[tipo];
+    cuerpo = <section className="caja">
+      <h2>{T.titulo.replace('Reporte de ventas', 'Reportes de venta').replace('Devolución de mercancía', 'Devoluciones').replace('Conciliación de inventario', 'Conciliaciones')} <small>{ayuda}</small></h2>
+      <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{opera.length > 0 && <Link className="btn btn-link" href={`/consignacion/registrar/${tipo}${sel ? `?c=${sel.id}` : ''}`}>{nuevo}</Link>}
+        {tipo === 'rv' && <a className="btn-sec btn-link" href="/api/exportar?tipo=consig_ventas">⬇ Excel de ventas</a>}</p>
+      {filtroTiendas(tab)}
+      <div className="filtros">
+        <Link href={enlace(null)} className={!estado ? 'activo' : ''}>Todos</Link>
+        {Object.entries(E).map(([k, [t]]) => <Link key={k} href={enlace(k)} className={estado === k ? 'activo' : ''}>{t.split(' ·')[0]}</Link>)}
+      </div>
+      {docs.length === 0 ? <Vacio>No hay documentos en esta vista.</Vacio> : (
+        <div className="tabla-cont"><table>
+          <thead><tr><th>N°</th><th>Fecha</th><th>Consignatario</th>{variasEmpresas && <th>Empresa</th>}<th className="n">{colUnd}</th>{tipo === 'rv' && <th className="n">Valor pactado</th>}<th>{colDet}</th><th>Estado</th></tr></thead>
+          <tbody>{docs.map(x => (
+            <tr key={x.id}><td><Link href={`/consignacion/doc/${tipo}/${x.id}`}><b>{numeroDoc(T.prefijo, x.numero)}</b></Link></td><td>{fecha(x.fecha)}</td>
+              <td>{x.codigo} · {x.nombre}</td>{variasEmpresas && <td>{empresaCorta(x.empresa_id)}</td>}<td className="n">{x.unidades ?? 0}</td>
+              {tipo === 'rv' && <td className="n">{cop(x.valor)}</td>}<td className="muted">{tipo === 'rv' ? { tienda: 'La tienda', empresa: 'Nosotros', conciliacion: 'Conciliación' }[x.detalle] : x.detalle ?? '—'}</td>
+              <td><span className={`chip ${E[x.estado][1]}`}>{E[x.estado][0]}</span></td></tr>))}</tbody>
         </table></div>)}
     </section>;
   }
@@ -223,7 +273,7 @@ export default async function Consignacion({ searchParams }) {
         <div className="tabla-cont"><table className="tabla">
           <thead><tr><th>Fecha</th><th>Tipo</th><th>Documento</th><th>Consignatario</th><th>Producto</th><th className="n">Cantidad</th><th>Quién</th><th>Nota</th></tr></thead>
           <tbody>{movs.map(m => (
-            <tr key={m.id}><td>{fecha(m.fecha)}</td><td>{TIPO_MOV[m.tipo]}</td><td><Link href={`/consignacion/entregas/${m.doc_id}`}>{m.documento}</Link></td>
+            <tr key={m.id}><td>{fecha(m.fecha)}</td><td>{TIPO_MOV[m.tipo]}</td><td><Link href={enlaceDoc(m.documento, m.doc_id)}>{m.documento}</Link></td>
               <td>{m.tienda}</td><td>{m.codigo} · {m.descripcion}</td><td className={`n ${m.cantidad < 0 ? 'neg' : 'pos'}`}>{m.cantidad > 0 ? '+' : ''}{m.cantidad}</td>
               <td>{m.quien ?? '—'}</td><td className="muted">{m.nota ?? ''}</td></tr>))}</tbody>
         </table></div>)}
