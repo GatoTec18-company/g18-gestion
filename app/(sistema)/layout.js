@@ -46,7 +46,7 @@ export default async function Sistema({ children }) {
   // "Mis horas" solo para quien está ligado a alguien del personal por horas
   const [{ mis_horas: misHoras, mi_consig: miConsig }] = await sql(`select exists (select 1 from personal_horas where usuario_id = $1) mis_horas,
     exists (select 1 from consignatarios where usuario_id = $1 and activo) mi_consig`, [ctx.usuario.id]);
-  const ve = p => p === 'admin' ? ctx.esAdmin : p === 'mis_horas' ? misHoras : p === 'mi_consignacion' ? miConsig : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision'));
+  const ve = p => p === 'admin' ? ctx.esAdmin : p === 'mis_horas' ? misHoras : p === 'mi_consignacion' ? miConsig : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision')) || (p === 'consignacion' && (ctx.puede('consignacion_ver') || ctx.puede('consignacion_autorizar')));
   const grupos = MENU.map(([t, its]) => [t, its.filter(([, , p]) => ve(p))]).filter(([, its]) => its.length);
   const avisos = await alertasRapidas(ctx);
   const rojas = avisos.filter(a => a.nivel === 'rojo').length;

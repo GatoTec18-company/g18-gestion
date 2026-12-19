@@ -360,3 +360,19 @@ details.mini-det > summary { cursor: pointer; color: var(--marca); font-size: .9
 details.mini-det[open] { min-width: min(420px, 80vw); text-align: left; }
 .historial-unidad { margin: 8px 0; padding-left: 18px; font-size: .9em; }
 .historial-unidad li { margin-bottom: 6px; }
+
+/* Consignación: datos, historia y documentos imprimibles */
+dl.datos { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
+dl.datos dt { color: var(--suave); }
+dl.datos dd { margin: 0; }
+ul.historia { margin: 0; padding-left: 18px; }
+ul.historia li { margin-bottom: 8px; }
+.recibo.documento { max-width: 820px; }
+.recibo.documento dd { text-align: left; }
+.recibo.documento table { margin-bottom: 14px; }
+.marca-doc { text-align: center; font-weight: 700; color: var(--rojo); border: 2px dashed var(--rojo); border-radius: 8px; padding: 6px; }
+.firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 48px; }
+.firmas div { border-top: 1px solid #333; padding-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.firmas span { font-size: 11px; color: var(--suave); text-transform: uppercase; }
+.lineas-entrega td { vertical-align: middle; }
+.lineas-entrega select { min-width: 220px; }

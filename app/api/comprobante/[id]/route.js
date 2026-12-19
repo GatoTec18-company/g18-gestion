@@ -16,7 +16,10 @@ export async function GET(_req, { params }) {
   // El comprobante de un pago de consignación también lo ve la tienda que lo subió
   const deSuTienda = c?.consignacion_pago_id && await uno(`select 1 from consignacion_pagos p join consignatarios t on t.id = p.consignatario_id
                                                           where p.id = $1 and t.usuario_id = $2`, [c.consignacion_pago_id, ctx.usuario.id]);
-  if (!c || !(deSuTienda || puedeEnEmpresa(ctx, destinoDeFila(c), c.empresa_id))) return new Response('No encontrado', { status: 404 });
+  // Los soportes de una entrega: también los ve quien solo tiene permiso de ver consignación
+  const deEntrega = c?.consig_entrega_id && (ctx.empresasCon('consignacion_ver').includes(c.empresa_id)
+    || await uno(`select 1 from consig_entregas e join consignatarios t on t.id = e.consignatario_id where e.id = $1 and t.usuario_id = $2 and e.estado <> 'borrador'`, [c.consig_entrega_id, ctx.usuario.id]));
+  if (!c || !(deSuTienda || deEntrega || puedeEnEmpresa(ctx, destinoDeFila(c), c.empresa_id))) return new Response('No encontrado', { status: 404 });
   return new Response(c.datos, {
     headers: {
       'Content-Type': c.tipo,

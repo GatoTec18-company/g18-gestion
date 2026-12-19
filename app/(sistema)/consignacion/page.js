@@ -1,164 +1,242 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { sql } from '@/lib/db';
-import { requerir } from '@/lib/sesion';
-import { hoy as hoyCol } from '@/lib/fechas';
-import { cop, fecha } from '@/lib/formato';
-import { datosConsignacion } from '@/lib/consignacion';
+import { contexto } from '@/lib/sesion';
+import { cop, fecha, num } from '@/lib/formato';
+import { empresasConsignacion, ESTADOS_ENTREGA, inventarioPorLinea, numeroDoc } from '@/lib/consignacion';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
+import Acciones from '@/components/ui/Acciones';
 import FormAccion from '@/components/formularios/FormAccion';
-import UnidadesConsignacion from '@/components/formularios/UnidadesConsignacion';
-import { HistorialUnidad, PagosConsignacion } from '@/components/ui/Consignacion';
-import { cambiarItem, editarItem, enviarMercancia, guardarConsignatario, rechazarPago, verificarPago } from '@/servidor/consignacion';
+import { guardarConsignatario, guardarProducto } from '@/servidor/consignacion';
 
-// Mercancía que dejamos en consignación en otras tiendas: qué tienen, qué vendieron, qué deben y qué pagaron.
+const PESTANAS = [['resumen', 'Resumen'], ['entregas', 'Entregas'], ['productos', 'Productos'], ['consignatarios', 'Consignatarios'], ['movimientos', 'Movimientos']];
+const Estado = ({ e }) => <span className={`chip ${ESTADOS_ENTREGA[e][1]}`}>{ESTADOS_ENTREGA[e][0]}</span>;
+const TIPO_MOV = { entrega: 'Entrega', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste', reversion: 'Reversión' };
+
+// Mercancía en consignación: lo que tienen las tiendas, las entregas, el catálogo y los movimientos.
 export default async function Consignacion({ searchParams }) {
-  const ctx = await requerir(searchParams, 'consignacion');
+  const ctx = await contexto(searchParams);
+  const ids = empresasConsignacion(ctx);
+  if (!ids.length) {
+    if ((await sql('select 1 from consignatarios where usuario_id = $1 and activo', [ctx.usuario.id])).length) redirect('/mi-consignacion');
+    redirect('/sin-permiso');
+  }
   const { sp } = ctx;
-  const hoy = hoyCol();
-  const ids = ctx.empresasCon('consignacion');
-  const [tiendas, usuarios, cuentas] = await Promise.all([
-    sql(`select c.*, split_part(e.nombre, ' ', 1) empresa,
-           coalesce((select sum(costo) from consignacion_items i where i.consignatario_id = c.id and i.estado = 'en_tienda'), 0) en_tienda,
-           coalesce((select count(*) from consignacion_items i where i.consignatario_id = c.id and i.estado = 'en_tienda'), 0)::int n_en_tienda,
-           coalesce((select sum(costo) from consignacion_items i where i.consignatario_id = c.id and i.estado = 'vendido'), 0) por_pagar,
-           coalesce((select sum(monto) from consignacion_pagos p where p.consignatario_id = c.id and p.estado = 'por_verificar'), 0) por_verificar
-         from consignatarios c join empresas e on e.id = c.empresa_id where c.empresa_id = any($1) order by c.activo desc, c.nombre`, [ids]),
-    ctx.puede('configuracion') ? sql(`select distinct on (u.id) u.id, m.nombre from usuarios u join miembros m on m.user_id = u.id and m.activo order by u.id, m.nombre`) : [],
-    sql(`select id, empresa_id, nombre from cuentas where empresa_id = any($1) and activa order by (tipo = 'banco') desc, nombre`, [ctx.empresasCon('libro')]),
-  ]);
-  const t = tiendas.find(x => x.id === sp.t) ?? tiendas.find(x => x.activo) ?? null;
-  const d = t ? await datosConsignacion(t.id) : null;
-  const ver = sp.ver === 'todas' ? 'todas' : 'activas';
-  const lista = d ? (ver === 'todas' ? d.items : d.items.filter(i => ['en_tienda', 'vendido', 'pago_reportado'].includes(i.estado))) : [];
-  // Dónde puede entrar la plata al verificar: cuentas de la empresa dueña (si la persona maneja su Libro diario)
-  const destinos = t ? cuentas.filter(c => c.empresa_id === t.empresa_id).map(c => [`cuenta:${c.id}`, `Entró a ${c.nombre} (queda en el Libro diario)`]) : [];
-  const porVerificar = d ? d.pagos.filter(p => p.estado === 'por_verificar') : [];
+  const tab = PESTANAS.some(([k]) => k === sp.tab) ? sp.tab : 'resumen';
+  const opera = ctx.empresasCon('consignacion');
+  const variasEmpresas = ids.length > 1;
+  const empresaCorta = id => ctx.empresas.find(e => e.id === id)?.nombre.split(' ')[0] ?? '';
 
-  // Acciones e historial de cada unidad
-  const extras = Object.fromEntries((d?.items ?? []).map(i => [i.id, (
-    <details key={i.id} className="mini-det">
-      <summary>Ver</summary>
-      <HistorialUnidad eventos={d.historial[i.id] ?? []} />
-      {['en_tienda', 'vendido', 'devuelto'].includes(i.estado) && (
-        <FormAccion action={editarItem} boton="Guardar cambios" className="formulario" limpiar={false}>
-          <input type="hidden" name="id" value={i.id} />
-          <label className="ancho">Producto<input name="producto" defaultValue={i.producto} required /></label>
-          <label>Referencia / serial<input name="referencia" defaultValue={i.referencia ?? ''} /></label>
-          <label>Se la dejamos en<input name="costo" inputMode="numeric" defaultValue={i.costo} required /></label>
-          <label>Nuestro precio de venta<input name="precio_venta" inputMode="numeric" defaultValue={i.precio_venta ?? ''} /></label>
-          <label className="ancho">Nota<input name="nota" defaultValue={i.nota ?? ''} /></label>
-        </FormAccion>)}
-      <div className="fila-botones">
-        {i.estado === 'en_tienda' && <>
-          <FormAccion action={cambiarItem} boton="Marcar vendida" className="mini" limpiar={false}><input type="hidden" name="id" value={i.id} /><input type="hidden" name="accion" value="vendido" /></FormAccion>
-          <FormAccion action={cambiarItem} boton="Nos la devolvieron" className="mini" limpiar={false} confirmar="¿La tienda nos devolvió esta unidad?"><input type="hidden" name="id" value={i.id} /><input type="hidden" name="accion" value="devuelto" /></FormAccion>
-        </>}
-        {['vendido', 'devuelto'].includes(i.estado) && (
-          <FormAccion action={cambiarItem} boton={i.estado === 'vendido' ? 'Deshacer venta' : 'Volvió a la tienda'} className="mini" limpiar={false}>
-            <input type="hidden" name="id" value={i.id} /><input type="hidden" name="accion" value="en_tienda" /></FormAccion>)}
+  const tiendas = await sql(`select c.*, t.documento, t.correo, t.direccion,
+      coalesce(i.disponible, 0)::int disponible, coalesce(i.valor_pactado, 0) valor_pactado, coalesce(i.valor_costo, 0) valor_costo,
+      (select count(*)::int from consig_entregas e where e.consignatario_id = c.id and e.estado = 'borrador') borradores,
+      (select count(*)::int from consig_entregas e where e.consignatario_id = c.id and e.estado = 'autorizada') sin_recibir,
+      (select max(fecha) from consig_entregas e where e.consignatario_id = c.id and e.estado in ('autorizada', 'recibida')) ultima
+    from consignatarios c left join terceros t on t.id = c.tercero_id
+    left join (select consignatario_id, sum(disponible) disponible, sum(valor_pactado) valor_pactado, sum(valor_costo) valor_costo
+               from v_consig_inventario group by consignatario_id) i on i.consignatario_id = c.id
+    where c.empresa_id = any($1) order by c.activo desc, c.nombre`, [ids]);
+  const sel = tiendas.find(t => t.id === sp.c) ?? null;
+  const filtroTiendas = (base) => tiendas.length > 1 && (
+    <div className="filtros">
+      <Link href={`/consignacion?tab=${base}`} className={!sel ? 'activo' : ''}>Todos</Link>
+      {tiendas.map(t => <Link key={t.id} href={`/consignacion?tab=${base}&c=${t.id}`} className={sel?.id === t.id ? 'activo' : ''}>{t.codigo} · {t.nombre}</Link>)}
+    </div>);
+
+  let cuerpo;
+  if (tab === 'resumen') {
+    const tot = k => tiendas.reduce((s, t) => s + Number(t[k]), 0);
+    const lineas = sel ? (await inventarioPorLinea(sel.id)).filter(l => l.disponible > 0) : [];
+    cuerpo = <>
+      <section className="kpis">
+        <div className="kpi"><div className="et">Unidades en tiendas</div><div className="va">{num(tot('disponible'))}</div>
+          <div className="de">en {tiendas.filter(t => t.disponible > 0).length} de {tiendas.filter(t => t.activo).length} consignatarios activos</div></div>
+        <div className="kpi"><div className="et">Valor pactado por vender</div><div className="va">{cop(tot('valor_pactado'))}</div>
+          <div className="de">Lo que nos pagarían si venden todo</div></div>
+        <div className="kpi"><div className="et">Valor a costo</div><div className="va">{cop(tot('valor_costo'))}</div><div className="de">Nuestro costo de esa mercancía</div></div>
+        <div className="kpi"><div className="et">Entregas pendientes</div><div className={`va ${tot('borradores') + tot('sin_recibir') ? 'neg' : ''}`}>{tot('borradores') + tot('sin_recibir')}</div>
+          <div className="de">{tot('borradores')} por autorizar · {tot('sin_recibir')} sin confirmar recepción</div></div>
+      </section>
+      <section className="caja">
+        <h2>Inventario consignado por consignatario <small>calculado del kardex: nadie lo edita a mano</small></h2>
+        <Acciones excel="/api/exportar?tipo=consig_inventario" />
+        {tiendas.length === 0 ? <Vacio>Todavía no hay consignatarios. Créalos en la pestaña Consignatarios.</Vacio> : (
+          <div className="tabla-cont"><table className="tabla">
+            <thead><tr><th>Código</th><th>Consignatario</th>{variasEmpresas && <th>Mercancía de</th>}<th>Ciudad</th><th className="n">Unidades</th>
+              <th className="n">Valor pactado</th><th className="n">Valor a costo</th><th>Última entrega</th><th>Pendientes</th></tr></thead>
+            <tbody>{tiendas.map(t => (
+              <tr key={t.id} className={sel?.id === t.id ? 'sel' : ''}>
+                <td>{t.codigo}</td><td><Link href={`/consignacion?c=${t.id}`}>{t.nombre}</Link>{!t.activo && <span className="chip gris"> inactivo</span>}</td>
+                {variasEmpresas && <td>{empresaCorta(t.empresa_id)}</td>}<td>{t.ciudad ?? '—'}</td>
+                <td className="n">{num(t.disponible)}</td><td className="n">{cop(t.valor_pactado)}</td><td className="n">{cop(t.valor_costo)}</td>
+                <td>{t.ultima ? fecha(t.ultima) : '—'}</td>
+                <td>{t.borradores > 0 && <span className="chip gris">{t.borradores} borrador</span>} {t.sin_recibir > 0 && <span className="chip ambar">{t.sin_recibir} sin recibir</span>}</td>
+              </tr>))}</tbody>
+          </table></div>)}
+      </section>
+      {sel && (
+        <section className="caja">
+          <h2>Disponible en {sel.nombre} <small>cada línea sale de una entrega, con su precio pactado</small></h2>
+          {lineas.length === 0 ? <Vacio>No tiene mercancía disponible.</Vacio> : (
+            <div className="tabla-cont"><table className="tabla">
+              <thead><tr><th>Producto</th><th>Entrega</th><th className="n">Entregado</th><th className="n">Disponible</th><th className="n">Precio pactado</th>
+                <th className="n">Precio sugerido</th><th className="n">Valor pactado</th><th>Seriales</th></tr></thead>
+              <tbody>{lineas.map(l => (
+                <tr key={l.id}><td>{l.codigo} · {l.descripcion}</td><td><Link href={`/consignacion/entregas/${l.entrega_id}`}>{numeroDoc('ENT', l.numero)}</Link> · {fecha(l.fecha)}</td>
+                  <td className="n">{l.cantidad}</td><td className="n"><b>{l.disponible}</b></td><td className="n">{cop(l.precio_pactado)}</td><td className="n">{cop(l.precio_sugerido)}</td>
+                  <td className="n">{cop(l.disponible * l.precio_pactado)}</td><td className="muted">{l.seriales?.join(', ') ?? ''}</td></tr>))}</tbody>
+            </table></div>)}
+        </section>)}
+    </>;
+  }
+
+  if (tab === 'entregas') {
+    const estado = Object.keys(ESTADOS_ENTREGA).includes(sp.estado) ? sp.estado : null;
+    const entregas = await sql(`select e.id, e.numero, e.fecha, e.estado, e.empresa_id, c.nombre, c.codigo,
+        (select sum(cantidad)::int from consig_entrega_lineas l where l.entrega_id = e.id) unidades,
+        (select sum(cantidad * precio_pactado) from consig_entrega_lineas l where l.entrega_id = e.id) total
+      from consig_entregas e join consignatarios c on c.id = e.consignatario_id
+      where e.empresa_id = any($1) and ($2::uuid is null or e.consignatario_id = $2) and ($3::text is null or e.estado = $3)
+      order by e.fecha desc, e.numero desc limit 300`, [ids, sel?.id ?? null, estado]);
+    const enlace = est => `/consignacion?tab=entregas${sel ? `&c=${sel.id}` : ''}${est ? `&estado=${est}` : ''}`;
+    cuerpo = <section className="caja">
+      <h2>Entregas en consignación <small>borrador → autorizada → recibida por la tienda</small></h2>
+      {opera.length > 0 && <p><Link className="btn btn-link" href={`/consignacion/entregas/nueva${sel ? `?c=${sel.id}` : ''}`}>+ Nueva entrega</Link></p>}
+      {filtroTiendas('entregas')}
+      <div className="filtros">
+        <Link href={enlace(null)} className={!estado ? 'activo' : ''}>Todas</Link>
+        {Object.entries(ESTADOS_ENTREGA).map(([k, [t]]) => <Link key={k} href={enlace(k)} className={estado === k ? 'activo' : ''}>{t.split(' ·')[0]}</Link>)}
       </div>
-    </details>)]));
+      {entregas.length === 0 ? <Vacio>No hay entregas en esta vista.</Vacio> : (
+        <div className="tabla-cont"><table className="tabla">
+          <thead><tr><th>N°</th><th>Fecha</th><th>Consignatario</th>{variasEmpresas && <th>Empresa</th>}<th className="n">Unidades</th><th className="n">Total pactado</th><th>Estado</th></tr></thead>
+          <tbody>{entregas.map(e => (
+            <tr key={e.id}><td><Link href={`/consignacion/entregas/${e.id}`}><b>{numeroDoc('ENT', e.numero)}</b></Link></td><td>{fecha(e.fecha)}</td>
+              <td>{e.codigo} · {e.nombre}</td>{variasEmpresas && <td>{empresaCorta(e.empresa_id)}</td>}<td className="n">{e.unidades ?? 0}</td>
+              <td className="n">{cop(e.total)}</td><td><Estado e={e.estado} /></td></tr>))}</tbody>
+        </table></div>)}
+    </section>;
+  }
+
+  if (tab === 'productos') {
+    const productos = await sql(`select p.*, coalesce((select sum(disponible) from v_consig_inventario i where i.producto_id = p.id), 0)::int en_tiendas
+      from productos p where p.empresa_id = any($1) order by p.activo desc, p.descripcion`, [ids]);
+    cuerpo = <>
+      <section className="caja">
+        <h2>Catálogo de productos <small>lo que se puede entregar en consignación</small></h2>
+        {productos.length === 0 ? <Vacio>Todavía no hay productos.</Vacio> : (
+          <div className="tabla-cont"><table className="tabla">
+            <thead><tr><th>Código</th><th>Descripción</th>{variasEmpresas && <th>Empresa</th>}<th className="n">Costo</th><th className="n">Precio de venta</th>
+              <th>Serial</th><th className="n">En tiendas</th><th /></tr></thead>
+            <tbody>{productos.map(p => (
+              <tr key={p.id}><td>{p.codigo}</td><td>{p.descripcion}{p.referencia ? <span className="muted"> · {p.referencia}</span> : ''}{!p.activo && <span className="chip gris"> inactivo</span>}</td>
+                {variasEmpresas && <td>{empresaCorta(p.empresa_id)}</td>}<td className="n">{cop(p.costo_ref)}</td><td className="n">{cop(p.precio_ref)}</td>
+                <td>{p.maneja_serial ? 'Sí' : 'No'}</td><td className="n">{p.en_tiendas}</td>
+                <td>{opera.includes(p.empresa_id) && <details className="mini-det"><summary>Editar</summary>
+                  <FormAccion action={guardarProducto} boton="Guardar" limpiar={false}>
+                    <input type="hidden" name="id" value={p.id} />
+                    <label>Código<input name="codigo" defaultValue={p.codigo} required maxLength={30} /></label>
+                    <label className="ancho">Descripción<input name="descripcion" defaultValue={p.descripcion} required maxLength={160} /></label>
+                    <label>Referencia<input name="referencia" defaultValue={p.referencia ?? ''} maxLength={120} /></label>
+                    <label>Costo<input name="costo_ref" inputMode="numeric" defaultValue={p.costo_ref ?? ''} /></label>
+                    <label>Precio de venta<input name="precio_ref" inputMode="numeric" defaultValue={p.precio_ref ?? ''} /></label>
+                    <label className="mini"><input type="checkbox" name="maneja_serial" defaultChecked={p.maneja_serial} style={{ width: 'auto' }} /> Maneja serial / IMEI</label>
+                    <label className="mini"><input type="checkbox" name="activo" defaultChecked={p.activo} style={{ width: 'auto' }} /> Activo</label>
+                  </FormAccion></details>}</td>
+              </tr>))}</tbody>
+          </table></div>)}
+      </section>
+      {opera.length > 0 && <section className="caja">
+        <h2>Nuevo producto</h2>
+        <FormAccion action={guardarProducto} boton="Crear producto">
+          {opera.length > 1 && <label>Empresa<select name="empresa_id" defaultValue={ctx.empresa.id}>
+            {ctx.empresas.filter(e => opera.includes(e.id)).map(e => <option key={e.id} value={e.id}>{e.nombre}</option>)}</select></label>}
+          <label>Código<input name="codigo" maxLength={30} placeholder="Vacío = automático (P-0001)" /></label>
+          <label className="ancho">Descripción<input name="descripcion" required maxLength={160} placeholder="Ej. iPhone 13 128GB" /></label>
+          <label>Referencia<input name="referencia" maxLength={120} placeholder="Marca, modelo, color" /></label>
+          <label>Costo<input name="costo_ref" inputMode="numeric" placeholder="Nuestro costo" /></label>
+          <label>Precio de venta<input name="precio_ref" inputMode="numeric" placeholder="Precio sugerido" /></label>
+          <label className="mini"><input type="checkbox" name="maneja_serial" style={{ width: 'auto' }} /> Maneja serial / IMEI (cada unidad con el suyo)</label>
+        </FormAccion>
+      </section>}
+    </>;
+  }
+
+  if (tab === 'consignatarios') {
+    const usuarios = ctx.puede('configuracion') ? await sql(`select distinct on (u.id) u.id, m.nombre from usuarios u join miembros m on m.user_id = u.id and m.activo order by u.id, m.nombre`) : [];
+    const campos = (t = {}) => <>
+      <label>Código<input name="codigo" defaultValue={t.codigo ?? ''} maxLength={20} placeholder="Vacío = automático" /></label>
+      <label className="ancho">Razón social / nombre<input name="nombre" defaultValue={t.nombre ?? ''} required maxLength={120} /></label>
+      <label>NIT / cédula<input name="documento" defaultValue={t.documento ?? ''} required maxLength={30} /></label>
+      <label>Ciudad<input name="ciudad" defaultValue={t.ciudad ?? ''} maxLength={80} /></label>
+      <label className="ancho">Dirección<input name="direccion" defaultValue={t.direccion ?? ''} maxLength={200} /></label>
+      <label>Teléfono<input name="telefono" defaultValue={t.telefono ?? ''} maxLength={40} /></label>
+      <label>Correo<input name="correo" type="email" defaultValue={t.correo ?? ''} maxLength={120} /></label>
+      <label>Contacto responsable<input name="contacto" defaultValue={t.contacto ?? ''} maxLength={120} /></label>
+      <label>Modelo comercial<select name="modelo" defaultValue={t.modelo ?? 'precio'}>
+        <option value="precio">Precio pactado por unidad</option><option value="comision">Comisión sobre la venta</option></select></label>
+      <label>Comisión %<input name="comision_pct" inputMode="decimal" defaultValue={t.comision_pct ?? ''} placeholder="Solo si es por comisión" /></label>
+      <label>IVA %<input name="iva_pct" inputMode="decimal" defaultValue={t.iva_pct ?? 0} /></label>
+      <label>Retenciones %<input name="retencion_pct" inputMode="decimal" defaultValue={t.retencion_pct ?? 0} /></label>
+      <label>Plazo para liquidar (días)<input name="plazo_dias" inputMode="numeric" defaultValue={t.plazo_dias ?? 30} /></label>
+      <label className="ancho">Condiciones comerciales<textarea name="condiciones" rows={2} defaultValue={t.condiciones ?? ''} maxLength={500} /></label>
+      {ctx.puede('configuracion') && <label>Usuario del portal<select name="usuario_id" defaultValue={t.usuario_id ?? ''}>
+        <option value="">Sin acceso a la app</option>{usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}</select></label>}
+    </>;
+    cuerpo = <>
+      <section className="caja">
+        <h2>Consignatarios <small>tiendas que reciben nuestra mercancía</small></h2>
+        {tiendas.length === 0 ? <Vacio>Todavía no hay consignatarios.</Vacio> : tiendas.map(t => (
+          <details key={t.id} className="tarjeta-venta" style={{ marginBottom: 8 }}>
+            <summary><b>{t.codigo} · {t.nombre}</b> <span className="muted">{[t.documento && `NIT ${t.documento}`, t.ciudad, t.contacto, variasEmpresas && `mercancía de ${empresaCorta(t.empresa_id)}`].filter(Boolean).join(' · ')}</span>
+              {' '}{t.activo ? <span className="chip verde">activo</span> : <span className="chip gris">inactivo</span>}
+              {' '}<span className="chip azul">{t.modelo === 'comision' ? `comisión ${num(t.comision_pct)}%` : 'precio pactado'}</span>
+              {t.usuario_id && <> <span className="chip azul">con portal</span></>}</summary>
+            {opera.includes(t.empresa_id) ? (
+              <FormAccion action={guardarConsignatario} boton="Guardar" limpiar={false}>
+                <input type="hidden" name="id" value={t.id} />{campos(t)}
+                <label className="mini"><input type="checkbox" name="activo" defaultChecked={t.activo} style={{ width: 'auto' }} /> Activo</label>
+              </FormAccion>) : <p className="muted">{t.condiciones ?? 'Sin condiciones anotadas.'}</p>}
+          </details>))}
+      </section>
+      {opera.length > 0 && <section className="caja">
+        <h2>Nuevo consignatario</h2>
+        <FormAccion action={guardarConsignatario} boton="Crear consignatario">
+          {opera.length > 1 && <label>Mercancía de<select name="empresa_id" defaultValue={ctx.empresa.id}>
+            {ctx.empresas.filter(e => opera.includes(e.id)).map(e => <option key={e.id} value={e.id}>{e.nombre}</option>)}</select></label>}
+          {campos()}
+        </FormAccion>
+        <p className="muted">El NIT, teléfono, correo y dirección se guardan en el cliente (tercero) de la empresa: si ya existe con ese NIT, se reutiliza.
+          {ctx.puede('configuracion') && ' Para que la tienda entre a su portal, créale un usuario (rol Colaborador, sin permisos) y elígelo en “Usuario del portal”.'}</p>
+      </section>}
+    </>;
+  }
+
+  if (tab === 'movimientos') {
+    const movs = await sql(`select k.*, p.codigo, p.descripcion, c.nombre tienda, (select nombre from miembros where user_id = k.usuario_id limit 1) quien
+      from consig_kardex k join productos p on p.id = k.producto_id join consignatarios c on c.id = k.consignatario_id
+      where k.empresa_id = any($1) and ($2::uuid is null or k.consignatario_id = $2) order by k.creado_en desc, k.id desc limit 500`, [ids, sel?.id ?? null]);
+    cuerpo = <section className="caja">
+      <h2>Movimientos (kardex) <small>cada entrada y salida de mercancía consignada; no se edita ni se borra</small></h2>
+      {filtroTiendas('movimientos')}
+      {movs.length === 0 ? <Vacio>No hay movimientos.</Vacio> : (
+        <div className="tabla-cont"><table className="tabla">
+          <thead><tr><th>Fecha</th><th>Tipo</th><th>Documento</th><th>Consignatario</th><th>Producto</th><th className="n">Cantidad</th><th>Quién</th><th>Nota</th></tr></thead>
+          <tbody>{movs.map(m => (
+            <tr key={m.id}><td>{fecha(m.fecha)}</td><td>{TIPO_MOV[m.tipo]}</td><td><Link href={`/consignacion/entregas/${m.doc_id}`}>{m.documento}</Link></td>
+              <td>{m.tienda}</td><td>{m.codigo} · {m.descripcion}</td><td className={`n ${m.cantidad < 0 ? 'neg' : 'pos'}`}>{m.cantidad > 0 ? '+' : ''}{m.cantidad}</td>
+              <td>{m.quien ?? '—'}</td><td className="muted">{m.nota ?? ''}</td></tr>))}</tbody>
+        </table></div>)}
+    </section>;
+  }
 
   return (
     <>
-      <Encabezado titulo="Consignación" sub="Mercancía que dejamos en otras tiendas: qué tienen, qué vendieron y qué nos han pagado" />
-
-      {tiendas.length > 1 && (
-        <div className="filtros" style={{ marginBottom: 12 }}>
-          {tiendas.map(x => <Link key={x.id} href={`/consignacion?t=${x.id}`} className={t?.id === x.id ? 'activo' : ''}>
-            {x.nombre}{x.por_verificar > 0 ? ' 🔔' : ''}{!x.activo ? ' (inactiva)' : ''}</Link>)}
-        </div>)}
-
-      {!t ? <section className="caja"><Vacio>Todavía no hay tiendas en consignación. Créala abajo.</Vacio></section> : <>
-        <section className="kpis">
-          <div className="kpi"><div className="et">En {t.nombre}</div><div className="va">{d.totales.nEnTienda} und.</div>
-            <div className="de">Nos deben {cop(d.totales.enTienda)} cuando las vendan{d.totales.valorVentaEnTienda ? ` · a nuestro precio ${cop(d.totales.valorVentaEnTienda)}` : ''}</div></div>
-          <div className="kpi"><div className="et">Vendidas · por pagar</div><div className={`va ${d.totales.porPagar > 0 ? 'neg' : ''}`}>{cop(d.totales.porPagar)}</div>
-            <div className="de">{d.totales.nPorPagar} und.</div></div>
-          <div className="kpi"><div className="et">Pagos por verificar</div><div className="va">{cop(d.totales.porVerificar)}</div>
-            <div className="de">{porVerificar.length} {porVerificar.length === 1 ? 'pago' : 'pagos'}</div></div>
-          <div className="kpi"><div className="et">Pagado</div><div className="va">{cop(d.totales.pagado)}</div>
-            <div className="de">{d.totales.nPagado} und.{d.totales.nDevuelto ? ` · ${d.totales.nDevuelto} devueltas` : ''}</div></div>
-        </section>
-
-        {porVerificar.length > 0 && (
-          <section className="caja">
-            <h2>Pagos por verificar <small>revisa que la plata sí llegó</small></h2>
-            {porVerificar.map(p => (
-              <div key={p.id} className="tarjeta-venta" style={{ marginBottom: 10 }}>
-                <div className="tv-cab"><div><b>{cop(p.monto)}</b> · {p.medio}{p.referencia ? ` · ref. ${p.referencia}` : ''}
-                  <div className="muted">Del {fecha(p.fecha)} · reportó {p.reportado_nombre ?? 'la tienda'} · {p.unidades} und.: {p.detalle}</div>
-                  {p.nota && <div className="muted">{p.nota}</div>}
-                  {p.comprobante_id && <div><a href={`/api/comprobante/${p.comprobante_id}`} target="_blank" rel="noreferrer">📎 Ver comprobante</a></div>}</div></div>
-                <div className="dos">
-                  <FormAccion action={verificarPago} boton="✓ Sí llegó: verificar" className="formulario" limpiar={false}>
-                    <input type="hidden" name="id" value={p.id} />
-                    <label className="ancho">¿Dónde entró la plata?<select name="destino" defaultValue={destinos[0]?.[0] ?? 'fuera'}>
-                      {destinos.map(([v, x]) => <option key={v} value={v}>{x}</option>)}
-                      <option value="fuera">No registrar en el Libro diario (ya está o se anota aparte)</option></select></label>
-                  </FormAccion>
-                  <FormAccion action={rechazarPago} boton="No llegó: rechazar" className="formulario" limpiar={false}>
-                    <input type="hidden" name="id" value={p.id} />
-                    <label className="ancho">Motivo<input name="motivo" required maxLength={200} placeholder="Ej. no aparece la transferencia" /></label>
-                  </FormAccion>
-                </div>
-              </div>))}
-          </section>)}
-
-        <section className="caja">
-          <h2>Unidades en {t.nombre} <small>marca varias para registrar un pago que te hicieron en persona</small></h2>
-          <div className="filtros">
-            <Link href={`/consignacion?t=${t.id}`} className={ver === 'activas' ? 'activo' : ''}>Pendientes</Link>
-            <Link href={`/consignacion?t=${t.id}&ver=todas`} className={ver === 'todas' ? 'activo' : ''}>Todas (con pagadas y devueltas)</Link>
-          </div>
-          {lista.length === 0 ? <Vacio>No hay unidades en esta vista.</Vacio>
-            : <UnidadesConsignacion items={lista} modo="nosotros" extras={extras} consignatarioId={t.id} destinos={destinos} hoy={hoy} />}
-        </section>
-
-        <section className="caja">
-            <h2>Dejar mercancía en {t.nombre}</h2>
-            <FormAccion action={enviarMercancia} boton="Enviar en consignación">
-              <input type="hidden" name="consignatario_id" value={t.id} />
-              <label className="ancho">Producto<input name="producto" required maxLength={160} placeholder="Ej. iPhone 13 128GB negro" /></label>
-              <label>Se la dejamos en (por unidad)<input name="costo" inputMode="numeric" required placeholder="Lo que nos paga la tienda" /></label>
-              <label>Nuestro precio de venta<input name="precio_venta" inputMode="numeric" placeholder="Guía para la tienda" /></label>
-              <label>Fecha<input type="date" name="fecha" defaultValue={hoy} /></label>
-              <label>Cantidad (si no tienen serial)<input name="cantidad" inputMode="numeric" defaultValue="1" /></label>
-              <label className="ancho">Seriales / IMEI / referencias (una por renglón)
-                <textarea name="referencias" rows={3} placeholder={'Una unidad por renglón. Si escribes 3, se crean 3 unidades.'} /></label>
-              <label className="ancho">Nota (opcional)<input name="nota" maxLength={200} /></label>
-            </FormAccion>
-            <p className="muted">Cada unidad queda con su historial: cuándo se dejó, cuándo se vendió y con qué pago se cobró.</p>
-        </section>
-        <section className="caja">
-          <h2>Pagos de {t.nombre}</h2>
-          <PagosConsignacion pagos={d.pagos} />
-        </section>
-      </>}
-
-      <section className="caja">
-        <h2>Tiendas en consignación</h2>
-        {tiendas.map(x => (
-          <FormAccion key={x.id} action={guardarConsignatario} boton="Guardar" className="mini" limpiar={false}>
-            <input type="hidden" name="id" value={x.id} />
-            <input name="nombre" defaultValue={x.nombre} required style={{ width: 160 }} />
-            <input name="telefono" defaultValue={x.telefono ?? ''} placeholder="Teléfono" style={{ width: 120 }} />
-            <span className="muted">de {x.empresa}</span>
-            {ctx.puede('configuracion') && <select name="usuario_id" defaultValue={x.usuario_id ?? ''} title="Usuario con el que la tienda entra a su panel" style={{ width: 190 }}>
-              <option value="">Sin acceso a la app</option>
-              {usuarios.map(u => <option key={u.id} value={u.id}>Entra como: {u.nombre}</option>)}</select>}
-            <label className="mini"><input type="checkbox" name="activo" defaultChecked={x.activo} style={{ width: 'auto' }} /> activa</label>
-          </FormAccion>))}
-        <h3 className="subt">Agregar tienda</h3>
-        <FormAccion action={guardarConsignatario} boton="Agregar" className="mini">
-          <input name="nombre" placeholder="Nombre de la tienda" required style={{ width: 180 }} />
-          <input name="telefono" placeholder="Teléfono" style={{ width: 120 }} />
-          {ctx.empresasCon('consignacion').length > 1 && <select name="empresa_id" defaultValue={ctx.empresa.id} title="Empresa dueña de la mercancía">
-            {ctx.empresas.filter(e => ids.includes(e.id)).map(e => <option key={e.id} value={e.id}>Mercancía de {e.nombre}</option>)}</select>}
-        </FormAccion>
-        {ctx.puede('configuracion') && <p className="muted">Para que la tienda entre a ver su mercancía: créale un usuario en Configuración → Usuarios (rol Colaborador, sin permisos)
-          y elígelo en <b>“Entra como”</b>. Al entrar le aparece <b>Mi consignación</b>: ve lo que tiene, marca lo que vende y nos reporta los pagos.</p>}
-      </section>
+      <Encabezado titulo="Consignación" sub="Mercancía en otras tiendas: entregas, inventario consignado y movimientos" />
+      <div className="filtros" style={{ marginBottom: 12 }}>
+        {PESTANAS.map(([k, t]) => <Link key={k} href={`/consignacion?tab=${k}${sel && k !== 'productos' && k !== 'consignatarios' ? `&c=${sel.id}` : ''}`} className={tab === k ? 'activo' : ''}>{t}</Link>)}
+      </div>
+      {cuerpo}
     </>
   );
 }

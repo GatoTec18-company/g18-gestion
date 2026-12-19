@@ -86,6 +86,19 @@ const TIPOS = {
     return { permiso: 'clientes', nombre: 'clientes', secciones: [{ columnas: [['Cliente', 'nombre'], ['Cédula/NIT', 'documento'], ['Teléfono', 'telefono'],
       ['Correo', 'correo'], ['Empresa', 'empresa'], ['Pedidos', 'pedidos'], ['Ventas financiadas', 'ventas'], ['Total ventas', 'total_ventas']], filas }] };
   },
+  async consig_inventario(ctx) {
+    const ids = [...new Set(['consignacion_ver', 'consignacion', 'consignacion_autorizar'].flatMap(p => ctx.empresasCon(p)))];
+    const filas = await sql(`select c.codigo, c.nombre consignatario, c.ciudad, split_part(em.nombre, ' ', 1) empresa, p.codigo producto_cod, p.descripcion,
+        'ENT-' || lpad(e.numero::text, 4, '0') entrega, e.fecha, l.cantidad, sum(k.cantidad)::int disponible, l.costo_unitario, l.precio_pactado, l.precio_sugerido,
+        array_to_string(l.seriales, ', ') seriales
+      from consig_kardex k join consig_entrega_lineas l on l.id = k.linea_id join consig_entregas e on e.id = l.entrega_id
+      join consignatarios c on c.id = k.consignatario_id join productos p on p.id = k.producto_id join empresas em on em.id = k.empresa_id
+      where k.empresa_id = any($1) group by c.id, em.nombre, p.id, e.id, l.id having sum(k.cantidad) > 0 order by c.nombre, p.descripcion, e.fecha`, [ids]);
+    return { permiso: ids.length ? null : 'consignacion', nombre: 'inventario_consignado', secciones: [{ columnas: [['Código', 'codigo'], ['Consignatario', 'consignatario'],
+      ['Ciudad', 'ciudad'], ['Empresa', 'empresa'], ['Código producto', 'producto_cod'], ['Producto', 'descripcion'], ['Entrega', 'entrega'], ['Fecha entrega', 'fecha'],
+      ['Entregado', 'cantidad'], ['Disponible', 'disponible'], ['Costo unitario', 'costo_unitario'], ['Precio pactado', 'precio_pactado'],
+      ['Valor pactado disponible', f => f.disponible * f.precio_pactado], ['Precio sugerido', 'precio_sugerido'], ['Seriales', 'seriales']], filas }] };
+  },
   async cierre(ctx, mes) {
     const r = await resumenMes(ctx.empresaId, `${mes}-01`);
     const kv = [['Ventas', r.ventas], ['  Efectivo', r.ventasEfectivo], ['  Cuentas', r.ventasBanco], ['Egresos', r.egresos], ['Flujo neto', r.flujo],

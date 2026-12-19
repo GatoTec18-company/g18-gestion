@@ -1,253 +1,290 @@
 'use server';
 import { transaccion } from '@/lib/db';
 import { fechaValida, monto, texto } from '@/lib/entrada';
-import { cop, fecha } from '@/lib/formato';
+import { hoy } from '@/lib/fechas';
 import { guardarComprobante } from '@/lib/comprobantes';
-import { accion, empresaElegida, exigir } from './comun';
+import { numeroDoc } from '@/lib/consignacion';
+import { redirect } from 'next/navigation';
+import { accion, Aviso, empresaElegida, exigir } from './comun';
 
 const uuid = v => /^[0-9a-f-]{36}$/i.test(String(v ?? ''));
-const hoy = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
-const fechaDe = (fd, k = 'fecha') => (fechaValida(fd.get(k)) ? fd.get(k) : hoy());
-const marcados = fd => [...new Set(fd.getAll('item').map(String).filter(uuid))];
+const corto = (v, n) => texto(v)?.slice(0, n) ?? null;
+const pct = v => { const s = texto(v); if (s === null) return null; const n = Number(s.replace('%', '').replace(',', '.')); return Number.isFinite(n) ? n : NaN; };
+const nombreUsuario = async (q, id) => (await q('select nombre from miembros where user_id = $1 limit 1', [id]))[0]?.nombre ?? null;
 
-async function evento(q, ids, ev, detalle, usuario) {
-  for (const id of ids) await q('insert into consignacion_eventos (item_id, evento, detalle, usuario_id) values ($1,$2,$3,$4)', [id, ev, detalle ?? null, usuario]);
-}
-
-// Nuestro lado: el consignatario debe ser de una empresa donde la persona maneja consignación
-async function consignatarioPermitido(q, ctx, id) {
-  exigir(uuid(id), 'Elige la tienda.');
-  const [c] = await q('select * from consignatarios where id = $1', [id]);
-  exigir(c && ctx.empresasCon('consignacion').includes(c.empresa_id), 'Tienda no encontrada.');
-  return c;
-}
-async function itemPermitido(q, ctx, id) {
-  exigir(uuid(id), 'Unidad no válida.');
-  const [i] = await q('select i.*, c.empresa_id, c.nombre tienda from consignacion_items i join consignatarios c on c.id = i.consignatario_id where i.id = $1', [id]);
-  exigir(i && ctx.empresasCon('consignacion').includes(i.empresa_id), 'Unidad no encontrada.');
-  return i;
-}
-// Lado de la tienda: el usuario debe estar ligado a una tienda activa
-async function miTienda(q, ctx) {
-  const [c] = await q('select * from consignatarios where usuario_id = $1 and activo', [ctx.usuario.id]);
-  exigir(c, 'Tu usuario no está ligado a ninguna tienda en consignación.');
-  return c;
+// La fecha de un documento: válida y nunca en el futuro
+function fechaDoc(v) {
+  const f = texto(v) ?? hoy();
+  exigir(fechaValida(f), 'La fecha no es válida.');
+  exigir(f <= hoy(), 'La fecha no puede ser futura.');
+  return f;
 }
 
-// Ingreso en el Libro diario de la empresa dueña de la mercancía (opcional al verificar)
-async function ingresoLibro(q, ctx, c, destino, fecha, valor, concepto) {
-  if (!destino?.startsWith('cuenta:')) return null;
-  exigir(ctx.empresasCon('libro').includes(c.empresa_id), 'Necesitas permiso del Libro diario para registrar la entrada de la plata.');
-  const cuenta = destino.slice(7);
-  const [cu] = await q('select id from cuentas where id = $1 and empresa_id = $2 and activa', [cuenta, c.empresa_id]);
-  exigir(cu, 'Esa cuenta no es de la empresa dueña de la mercancía.');
-  const [m] = await q(`insert into movimientos (empresa_id, fecha, tipo, cuenta_id, monto, concepto) values ($1,$2,'ingreso',$3,$4,$5) returning id`,
-    [c.empresa_id, fecha, cuenta, valor, concepto]);
-  return m.id;
+// El registro debe ser de una empresa donde la persona tiene ese permiso
+async function registro(q, ctx, tabla, id, permiso, nombre) {
+  exigir(uuid(id), `${nombre} no válido.`);
+  const [r] = await q(`select * from ${tabla} where id = $1 for update`, [id]);
+  exigir(r && ctx.empresasCon(permiso).includes(r.empresa_id), `${nombre} no encontrado.`);
+  return r;
 }
 
-// ───────── Nuestro lado ─────────
+// ───────── Catálogo de productos ─────────
+
+export const guardarProducto = accion('consignacion', async (ctx, fd) => {
+  const id = texto(fd.get('id'));
+  const descripcion = corto(fd.get('descripcion'), 160);
+  exigir(descripcion, 'Escribe la descripción del producto.');
+  const costo = texto(fd.get('costo_ref')) ? monto(fd.get('costo_ref')) : null;
+  const precio = texto(fd.get('precio_ref')) ? monto(fd.get('precio_ref')) : null;
+  exigir((costo === null || costo >= 0) && (precio === null || precio >= 0), 'Los valores no pueden ser negativos.');
+  let codigo = corto(fd.get('codigo'), 30)?.toUpperCase() ?? null;
+  let msg;
+  await transaccion(async q => {
+    const datos = [descripcion, corto(fd.get('referencia'), 120), costo, precio, fd.get('maneja_serial') === 'on'];
+    if (id) {
+      const p = await registro(q, ctx, 'productos', id, 'consignacion', 'Producto');
+      exigir(codigo, 'El código no puede quedar vacío.');
+      // Si ya se entregó, no se puede cambiar si maneja serial (las entregas quedaron hechas de una forma)
+      if (p.maneja_serial !== datos[4]) {
+        const [usado] = await q('select 1 from consig_entrega_lineas where producto_id = $1 limit 1', [id]);
+        exigir(!usado, 'Este producto ya tiene entregas: no se puede cambiar si maneja serial.');
+      }
+      await q(`update productos set codigo = $2, descripcion = $3, referencia = $4, costo_ref = $5, precio_ref = $6, maneja_serial = $7, activo = $8 where id = $1`,
+        [id, codigo, ...datos, fd.get('activo') === 'on']);
+      msg = `Producto ${codigo} actualizado.`;
+    } else {
+      const empresa = empresaElegida(fd, ctx, 'consignacion');
+      if (!codigo) codigo = `P-${String((await q(`select siguiente_numero($1, 'consig_producto') n`, [empresa]))[0].n).padStart(4, '0')}`;
+      await q(`insert into productos (empresa_id, codigo, descripcion, referencia, costo_ref, precio_ref, maneja_serial) values ($1,$2,$3,$4,$5,$6,$7)`,
+        [empresa, codigo, ...datos]);
+      msg = `Producto ${codigo} creado.`;
+    }
+  }, ctx.usuario.id).catch(e => {
+    if (String(e.message).includes('productos_codigo_uq')) throw new Aviso(`Ya existe un producto con el código ${codigo}.`);
+    throw e;
+  });
+  return { ok: true, mensaje: msg };
+});
+
+// ───────── Consignatarios (ligados a un tercero: NIT, teléfono, correo, dirección) ─────────
 
 export const guardarConsignatario = accion('consignacion', async (ctx, fd) => {
   const id = texto(fd.get('id'));
-  const nombre = texto(fd.get('nombre'))?.slice(0, 80);
-  exigir(nombre, 'Escribe el nombre de la tienda.');
-  let creado;
+  const nombre = corto(fd.get('nombre'), 120);
+  const nit = corto(fd.get('documento'), 30);
+  exigir(nombre, 'Escribe la razón social o nombre.');
+  exigir(nit, 'Escribe el NIT o la cédula.');
+  const modelo = fd.get('modelo') === 'comision' ? 'comision' : 'precio';
+  const comision = pct(fd.get('comision_pct')), iva = pct(fd.get('iva_pct')) ?? 0, rete = pct(fd.get('retencion_pct')) ?? 0;
+  for (const v of [comision ?? 0, iva, rete]) exigir(Number.isFinite(v) && v >= 0 && v <= 100, 'Los porcentajes van de 0 a 100.');
+  exigir(modelo !== 'comision' || comision !== null, 'Escribe el porcentaje de comisión.');
+  const plazo = Math.floor(Number(texto(fd.get('plazo_dias')) ?? 30));
+  exigir(plazo >= 0 && plazo <= 365, 'El plazo para liquidar va de 0 a 365 días.');
+  const tel = corto(fd.get('telefono'), 40), correo = corto(fd.get('correo'), 120), dir = corto(fd.get('direccion'), 200);
+  let msg;
   await transaccion(async q => {
-    if (id) {
-      await consignatarioPermitido(q, ctx, id);
-      await q('update consignatarios set nombre = $2, telefono = $3, nota = $4, activo = $5 where id = $1',
-        [id, nombre, texto(fd.get('telefono'))?.slice(0, 40) ?? null, texto(fd.get('nota'))?.slice(0, 300) ?? null, fd.get('activo') === 'on']);
-    } else {
-      const empresa = empresaElegida(fd, ctx, 'consignacion');
-      [creado] = await q('insert into consignatarios (empresa_id, nombre, telefono, nota) values ($1,$2,$3,$4) returning id',
-        [empresa, nombre, texto(fd.get('telefono'))?.slice(0, 40) ?? null, texto(fd.get('nota'))?.slice(0, 300) ?? null]);
+    let c, empresa;
+    if (id) { c = await registro(q, ctx, 'consignatarios', id, 'consignacion', 'Consignatario'); empresa = c.empresa_id; }
+    else empresa = empresaElegida(fd, ctx, 'consignacion');
+    // El tercero: si ya existe con ese NIT en la empresa se reutiliza; si no, se crea como cliente
+    let [t] = await q('select id from terceros where empresa_id = $1 and documento = $2', [empresa, nit]);
+    if (!t && c?.tercero_id) {
+      [t] = await q('select id from terceros where id = $1', [c.tercero_id]);
+      await q('update terceros set documento = $2 where id = $1', [t.id, nit]);
     }
-    // Usuario con el que la tienda entra a su panel (solo quien maneja la configuración lo cambia)
+    if (t) await q(`update terceros set nombre = $2, telefono = coalesce($3, telefono), correo = coalesce($4, correo), direccion = coalesce($5, direccion), es_cliente = true where id = $1`,
+      [t.id, nombre, tel, correo, dir]);
+    else [t] = await q(`insert into terceros (empresa_id, nombre, documento, telefono, correo, direccion, es_cliente) values ($1,$2,$3,$4,$5,$6,true) returning id`,
+      [empresa, nombre, nit, tel, correo, dir]);
+    const [otro] = await q('select nombre from consignatarios where empresa_id = $1 and tercero_id = $2 and id <> coalesce($3::uuid, gen_random_uuid())', [empresa, t.id, id]);
+    exigir(!otro, `Ese NIT ya es del consignatario ${otro?.nombre}.`);
+    let codigo = corto(fd.get('codigo'), 20)?.toUpperCase() ?? c?.codigo;
+    if (!codigo) codigo = `CS-${String((await q(`select count(*)::int + 1 n from consignatarios where empresa_id = $1`, [empresa]))[0].n).padStart(3, '0')}`;
+    const datos = [codigo, nombre, tel, t.id, corto(fd.get('ciudad'), 80), corto(fd.get('contacto'), 120), corto(fd.get('condiciones'), 500),
+      modelo, modelo === 'comision' ? comision : null, iva, rete, plazo, corto(fd.get('nota'), 300)];
+    if (id) {
+      await q(`update consignatarios set codigo = $2, nombre = $3, telefono = $4, tercero_id = $5, ciudad = $6, contacto = $7, condiciones = $8,
+                 modelo = $9, comision_pct = $10, iva_pct = $11, retencion_pct = $12, plazo_dias = $13, nota = $14, activo = $15 where id = $1`,
+        [id, ...datos, fd.get('activo') === 'on']);
+      msg = `Consignatario ${codigo} actualizado.`;
+    } else {
+      [c] = await q(`insert into consignatarios (empresa_id, codigo, nombre, telefono, tercero_id, ciudad, contacto, condiciones, modelo, comision_pct, iva_pct, retencion_pct, plazo_dias, nota)
+                     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning *`, [empresa, ...datos]);
+      msg = `Consignatario ${codigo} creado.`;
+    }
+    // Usuario con el que la tienda entra a su portal (solo quien maneja la configuración lo cambia)
     if (fd.has('usuario_id') && ctx.puede('configuracion')) {
       const usuario = texto(fd.get('usuario_id'));
-      const cid = id ?? creado.id;
       if (usuario) {
         exigir((await q('select 1 from miembros where user_id = $1 and activo', [usuario])).length, 'Usuario no encontrado.');
-        const [ya] = await q('select nombre from consignatarios where usuario_id = $1 and id <> $2', [usuario, cid]);
+        const [ya] = await q('select nombre from consignatarios where usuario_id = $1 and id <> $2', [usuario, c.id]);
         exigir(!ya, `Ese usuario ya está ligado a ${ya?.nombre}.`);
       }
-      await q('update consignatarios set usuario_id = $2 where id = $1', [cid, usuario]);
+      await q('update consignatarios set usuario_id = $2 where id = $1', [c.id, usuario]);
     }
-  }, ctx.usuario.id);
-  return { ok: true, mensaje: id ? 'Datos guardados.' : `Tienda ${nombre} creada.` };
+  }, ctx.usuario.id).catch(e => {
+    if (String(e.message).includes('consignatarios_codigo_uq')) throw new Aviso('Ya existe un consignatario con ese código.');
+    throw e;
+  });
+  return { ok: true, mensaje: msg };
 });
 
-// Dejar mercancía: una fila por unidad (una referencia por renglón, o la cantidad si no tienen serial)
-export const enviarMercancia = accion('consignacion', async (ctx, fd) => {
-  const producto = texto(fd.get('producto'))?.slice(0, 160);
-  const costo = monto(fd.get('costo'));
-  const precio = texto(fd.get('precio_venta')) ? monto(fd.get('precio_venta')) : null;
-  const refs = String(fd.get('referencias') ?? '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-  const cantidad = refs.length || Math.floor(Number(fd.get('cantidad')) || 1);
-  exigir(producto, 'Escribe el producto.');
-  exigir(costo > 0, 'Escribe en cuánto se la dejamos (lo que nos paga la tienda por unidad).');
-  exigir(precio === null || precio > 0, 'El precio de venta debe ser mayor que cero.');
-  exigir(cantidad >= 1 && cantidad <= 200, 'Máximo 200 unidades por envío.');
-  exigir(new Set(refs).size === refs.length, 'Hay referencias repetidas.');
+// ───────── Entregas (ENT) ─────────
+
+// Lee las líneas del formulario y las valida contra el catálogo
+async function leerLineas(q, fd, empresa) {
+  const col = k => fd.getAll(k).map(String);
+  const prod = col('producto_id'), cant = col('cantidad'), costo = col('costo'), pact = col('pactado'), sug = col('sugerido'), ser = col('seriales');
+  const lineas = [];
+  for (let i = 0; i < prod.length; i++) {
+    if (!uuid(prod[i])) continue;
+    const n = `Línea ${lineas.length + 1}`;
+    const [p] = await q('select * from productos where id = $1 and empresa_id = $2', [prod[i], empresa]);
+    exigir(p, `${n}: el producto no es de la empresa dueña de la mercancía.`);
+    exigir(p.activo, `${n}: el producto ${p.codigo} está inactivo.`);
+    const seriales = p.maneja_serial ? [...new Set(String(ser[i] ?? '').split(/[\r\n,;]+/).map(s => s.trim().toUpperCase()).filter(Boolean))] : null;
+    const cantidad = p.maneja_serial ? seriales.length : Math.floor(Number(cant[i]));
+    exigir(!p.maneja_serial || seriales.length, `${n}: ${p.descripcion} maneja serial. Escribe un serial o IMEI por unidad.`);
+    exigir(Number.isInteger(cantidad) && cantidad > 0 && cantidad <= 10000, `${n}: la cantidad debe ser un número entero mayor que cero.`);
+    const c = monto(costo[i]) ?? Number(p.costo_ref ?? NaN), pa = monto(pact[i]), su = texto(sug[i]) ? monto(sug[i]) : (p.precio_ref ? Number(p.precio_ref) : null);
+    exigir(Number.isFinite(c) && c >= 0, `${n}: escribe el costo unitario.`);
+    exigir(pa > 0, `${n}: escribe el precio pactado (lo que la tienda nos paga por unidad).`);
+    exigir(su === null || su > 0, `${n}: el precio sugerido debe ser mayor que cero.`);
+    lineas.push({ producto: p, cantidad, costo: c, pactado: pa, sugerido: su, seriales });
+  }
+  exigir(lineas.length, 'Agrega al menos un producto.');
+  exigir(lineas.length <= 100, 'Máximo 100 líneas por entrega.');
+  // Un serial no se repite en la entrega ni puede estar ya en otra entrega vigente
+  const todos = lineas.flatMap(l => (l.seriales ?? []).map(s => `${l.producto.id}|${s}`));
+  exigir(new Set(todos).size === todos.length, 'Hay seriales repetidos en la entrega.');
+  return lineas;
+}
+
+async function serialesLibres(q, lineas, entregaId) {
+  for (const l of lineas.filter(x => x.seriales)) {
+    const [r] = await q(`select s, e.numero from consig_entrega_lineas el join consig_entregas e on e.id = el.entrega_id, unnest(el.seriales) s
+                         where el.producto_id = $1 and e.estado in ('autorizada', 'recibida') and ($3::uuid is null or e.id <> $3) and s = any($2) limit 1`,
+      [l.producto.id, l.seriales, entregaId]);
+    exigir(!r, `El serial ${r?.s} ya está en la entrega ${r ? numeroDoc('ENT', r.numero) : ''}.`);
+  }
+}
+
+async function guardarLineas(q, entregaId, lineas) {
+  await q('delete from consig_entrega_lineas where entrega_id = $1', [entregaId]);
+  for (const [i, l] of lineas.entries())
+    await q(`insert into consig_entrega_lineas (entrega_id, orden, producto_id, cantidad, costo_unitario, precio_pactado, precio_sugerido, seriales)
+             values ($1,$2,$3,$4,$5,$6,$7,$8)`, [entregaId, i + 1, l.producto.id, l.cantidad, l.costo, l.pactado, l.sugerido, l.seriales]);
+}
+
+const cabecera = fd => [fechaDoc(fd.get('fecha')), corto(fd.get('bodega'), 80), corto(fd.get('entrega_nombre'), 120),
+  corto(fd.get('recibe_nombre'), 120), corto(fd.get('observaciones'), 1000)];
+
+export const crearEntrega = accion('consignacion', async (ctx, fd) => {
+  let doc;
   await transaccion(async q => {
-    const c = await consignatarioPermitido(q, ctx, texto(fd.get('consignatario_id')));
-    exigir(c.activo, 'Esa tienda está inactiva.');
-    const fecha = fechaDe(fd);
-    for (let k = 0; k < cantidad; k++) {
-      const [i] = await q(`insert into consignacion_items (consignatario_id, producto, referencia, costo, precio_venta, enviado_en, nota)
-                           values ($1,$2,$3,$4,$5,$6,$7) returning id`,
-        [c.id, producto, refs[k] ?? null, costo, precio, fecha, texto(fd.get('nota'))?.slice(0, 200) ?? null]);
-      await evento(q, [i.id], 'Enviado a la tienda', `${c.nombre} · se la dejamos en ${cop(costo)}${precio ? ` · nuestro precio ${cop(precio)}` : ''}`, ctx.usuario.id);
+    const c = await registro(q, ctx, 'consignatarios', texto(fd.get('consignatario_id')), 'consignacion', 'Consignatario');
+    exigir(c.activo, `${c.nombre} está inactivo.`);
+    const lineas = await leerLineas(q, fd, c.empresa_id);
+    await serialesLibres(q, lineas, null);
+    const [{ n }] = await q(`select siguiente_numero($1, 'consig_ENT') n`, [c.empresa_id]);
+    const [e] = await q(`insert into consig_entregas (empresa_id, numero, consignatario_id, fecha, bodega, entrega_nombre, recibe_nombre, observaciones, creado_por)
+                         values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [c.empresa_id, n, c.id, ...cabecera(fd), ctx.usuario.id]);
+    await guardarLineas(q, e.id, lineas);
+    await guardarComprobante(q, { empresaId: c.empresa_id, destino: 'consig_entrega', registroId: e.id, archivo: fd.get('archivo') });
+    doc = { id: e.id, numero: numeroDoc('ENT', n) };
+  }, ctx.usuario.id);
+  redirect(`/consignacion/entregas/${doc.id}?nueva=1`);
+});
+
+export const editarEntrega = accion('consignacion', async (ctx, fd) => {
+  let doc;
+  await transaccion(async q => {
+    const e = await registro(q, ctx, 'consig_entregas', texto(fd.get('id')), 'consignacion', 'Entrega');
+    exigir(e.estado === 'borrador', 'Solo se puede corregir una entrega en borrador. Una autorizada se anula y se hace otra.');
+    const lineas = await leerLineas(q, fd, e.empresa_id);
+    await serialesLibres(q, lineas, e.id);
+    await q(`update consig_entregas set fecha = $2, bodega = $3, entrega_nombre = $4, recibe_nombre = $5, observaciones = $6 where id = $1`, [e.id, ...cabecera(fd)]);
+    await guardarLineas(q, e.id, lineas);
+    doc = numeroDoc('ENT', e.numero);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: `Borrador ${doc} actualizado.` };
+});
+
+// Autorizar: la mercancía entra al inventario de la tienda (kardex +)
+export const autorizarEntrega = accion('consignacion_autorizar', async (ctx, fd) => {
+  let msg;
+  await transaccion(async q => {
+    const e = await registro(q, ctx, 'consig_entregas', texto(fd.get('id')), 'consignacion_autorizar', 'Entrega');
+    exigir(e.estado === 'borrador', 'Esa entrega ya no está en borrador.');
+    exigir(e.fecha <= hoy(), 'La fecha de la entrega es futura: corrígela antes de autorizar.');
+    const [c] = await q('select activo, nombre from consignatarios where id = $1', [e.consignatario_id]);
+    exigir(c.activo, `${c.nombre} está inactivo.`);
+    const lineas = await q(`select l.*, p.activo, p.codigo, p.descripcion from consig_entrega_lineas l join productos p on p.id = l.producto_id where l.entrega_id = $1`, [e.id]);
+    exigir(lineas.length, 'La entrega no tiene productos.');
+    const inactivo = lineas.find(l => !l.activo);
+    exigir(!inactivo, `El producto ${inactivo?.codigo} está inactivo.`);
+    await serialesLibres(q, lineas.map(l => ({ producto: { id: l.producto_id }, seriales: l.seriales })), e.id);
+    const doc = numeroDoc('ENT', e.numero);
+    for (const l of lineas)
+      await q(`insert into consig_kardex (empresa_id, consignatario_id, producto_id, linea_id, fecha, tipo, cantidad, documento, doc_id, usuario_id)
+               values ($1,$2,$3,$4,$5,'entrega',$6,$7,$8,$9)`, [e.empresa_id, e.consignatario_id, l.producto_id, l.id, e.fecha, l.cantidad, doc, e.id, ctx.usuario.id]);
+    await q(`update consig_entregas set estado = 'autorizada', autorizado_por = $2, autorizado_en = now() where id = $1`, [e.id, ctx.usuario.id]);
+    const und = lineas.reduce((s, l) => s + l.cantidad, 0);
+    msg = `Entrega ${doc} autorizada: ${und} ${und === 1 ? 'unidad entró' : 'unidades entraron'} al inventario de ${c.nombre}.`;
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: msg };
+});
+
+// Anular: un borrador se descarta; una autorizada se reversa en el kardex si nada se ha vendido ni devuelto
+export const anularEntrega = accion('consignacion_autorizar', async (ctx, fd) => {
+  const motivo = corto(fd.get('motivo'), 300);
+  exigir(motivo, 'Escribe el motivo de la anulación.');
+  let msg;
+  await transaccion(async q => {
+    const e = await registro(q, ctx, 'consig_entregas', texto(fd.get('id')), 'consignacion_autorizar', 'Entrega');
+    exigir(e.estado !== 'anulada', 'Esa entrega ya está anulada.');
+    const doc = numeroDoc('ENT', e.numero);
+    if (e.estado !== 'borrador') {
+      const lineas = await q(`select l.id, l.producto_id, l.cantidad, coalesce(sum(k.cantidad), 0)::int saldo
+                              from consig_entrega_lineas l left join consig_kardex k on k.linea_id = l.id where l.entrega_id = $1 group by l.id`, [e.id]);
+      exigir(lineas.every(l => l.saldo === l.cantidad), 'Esta entrega ya tiene ventas, devoluciones o ajustes: no se puede anular. Registra una devolución.');
+      for (const l of lineas)
+        await q(`insert into consig_kardex (empresa_id, consignatario_id, producto_id, linea_id, fecha, tipo, cantidad, documento, doc_id, nota, usuario_id)
+                 values ($1,$2,$3,$4,$5,'reversion',$6,$7,$8,$9,$10)`,
+          [e.empresa_id, e.consignatario_id, l.producto_id, l.id, hoy(), -l.cantidad, doc, e.id, `Anulación: ${motivo}`, ctx.usuario.id]);
     }
-  }, ctx.usuario.id);
-  return { ok: true, mensaje: `${cantidad} ${cantidad === 1 ? 'unidad enviada' : 'unidades enviadas'} en consignación.` };
-});
-
-export const editarItem = accion('consignacion', async (ctx, fd) => {
-  const producto = texto(fd.get('producto'))?.slice(0, 160);
-  const costo = monto(fd.get('costo'));
-  const precio = texto(fd.get('precio_venta')) ? monto(fd.get('precio_venta')) : null;
-  exigir(producto && costo > 0, 'Escribe el producto y en cuánto se la dejamos.');
-  await transaccion(async q => {
-    const i = await itemPermitido(q, ctx, texto(fd.get('id')));
-    exigir(['en_tienda', 'vendido', 'devuelto'].includes(i.estado), 'Esa unidad ya tiene un pago reportado: no se puede cambiar.');
-    await q('update consignacion_items set producto = $2, referencia = $3, costo = $4, precio_venta = $5, nota = $6 where id = $1',
-      [i.id, producto, texto(fd.get('referencia'))?.slice(0, 80) ?? null, costo, precio, texto(fd.get('nota'))?.slice(0, 200) ?? null]);
-    const cambios = [i.costo != costo && `costo ${cop(i.costo)} → ${cop(costo)}`, i.producto !== producto && `producto “${producto}”`].filter(Boolean).join(' · ');
-    await evento(q, [i.id], 'Datos corregidos', cambios || null, ctx.usuario.id);
-  }, ctx.usuario.id);
-  return { ok: true, mensaje: 'Unidad actualizada.' };
-});
-
-// Cambiar el estado de una unidad desde nuestro lado: devuelta, vendida o de vuelta en la tienda
-export const cambiarItem = accion('consignacion', async (ctx, fd) => {
-  const a = texto(fd.get('accion'));
-  const reglas = { devuelto: ['en_tienda'], vendido: ['en_tienda'], en_tienda: ['vendido', 'devuelto'] };
-  exigir(reglas[a], 'Acción no válida.');
-  let msg;
-  await transaccion(async q => {
-    const i = await itemPermitido(q, ctx, texto(fd.get('id')));
-    exigir(reglas[a].includes(i.estado), 'Esa unidad no está en un estado que permita este cambio.');
-    const f = hoy();
-    await q(`update consignacion_items set estado = $2, vendido_en = case when $2 = 'vendido' then $3::date when $2 = 'en_tienda' then null else vendido_en end,
-               devuelto_en = case when $2 = 'devuelto' then $3::date else null end where id = $1`, [i.id, a, f]);
-    const txt = { devuelto: 'Devuelta a nosotros', vendido: 'Marcada vendida (por nosotros)', en_tienda: i.estado === 'devuelto' ? 'Volvió a la tienda' : 'Venta deshecha: sigue en la tienda' }[a];
-    await evento(q, [i.id], txt, null, ctx.usuario.id);
-    msg = txt + '.';
+    await q(`update consig_entregas set estado = 'anulada', anulado_por = $2, anulado_en = now(), motivo_anulacion = $3 where id = $1`, [e.id, ctx.usuario.id, motivo]);
+    msg = e.estado === 'borrador' ? `Borrador ${doc} anulado.` : `Entrega ${doc} anulada: la mercancía salió del inventario de la tienda (reversión en el kardex).`;
   }, ctx.usuario.id);
   return { ok: true, mensaje: msg };
 });
 
-export const verificarPago = accion('consignacion', async (ctx, fd) => {
-  let msg;
+// Recepción: la tienda confirma en su portal, o nosotros la registramos con el acta firmada en papel
+async function recibir(q, e, ctx, fd) {
+  exigir(e.estado === 'autorizada', e.estado === 'recibida' ? 'Esa entrega ya se recibió.' : 'La entrega todavía no está autorizada.');
+  const recibe = corto(fd.get('recibe_nombre'), 120) ?? e.recibe_nombre ?? await nombreUsuario(q, ctx.usuario.id);
+  await q(`update consig_entregas set estado = 'recibida', recibido_por = $2, recibido_en = now(), recepcion_nota = $3, recibe_nombre = $4 where id = $1`,
+    [e.id, ctx.usuario.id, corto(fd.get('recepcion_nota'), 500), recibe]);
+  return numeroDoc('ENT', e.numero);
+}
+
+export const registrarRecepcion = accion('consignacion', async (ctx, fd) => {
+  let doc;
   await transaccion(async q => {
-    const [p] = await q('select * from consignacion_pagos where id = $1', [texto(fd.get('id'))]);
-    exigir(p, 'Pago no encontrado.');
-    const c = await consignatarioPermitido(q, ctx, p.consignatario_id);
-    exigir(p.estado === 'por_verificar', 'Ese pago ya se revisó.');
-    const mov = await ingresoLibro(q, ctx, c, texto(fd.get('destino')), p.fecha, p.monto, `Pago consignación ${c.nombre}`);
-    await q(`update consignacion_pagos set estado = 'verificado', verificado_por = $2, verificado_en = now(), movimiento_id = $3 where id = $1`, [p.id, ctx.usuario.id, mov]);
-    const ids = (await q(`update consignacion_items set estado = 'pagado' where pago_id = $1 returning id`, [p.id])).map(r => r.id);
-    await evento(q, ids, 'Pago verificado', `${cop(p.monto)} del ${fecha(p.fecha)}${mov ? ' · entró al Libro diario' : ''}`, ctx.usuario.id);
-    msg = `Pago de ${cop(p.monto)} verificado: ${ids.length} ${ids.length === 1 ? 'unidad quedó pagada' : 'unidades quedaron pagadas'}.${mov ? ' La entrada quedó en el Libro diario.' : ''}`;
+    const e = await registro(q, ctx, 'consig_entregas', texto(fd.get('id')), 'consignacion', 'Entrega');
+    doc = await recibir(q, e, ctx, fd);
   }, ctx.usuario.id);
-  return { ok: true, mensaje: msg };
+  return { ok: true, mensaje: `Recepción de ${doc} registrada.` };
 });
 
-export const rechazarPago = accion('consignacion', async (ctx, fd) => {
-  const motivo = texto(fd.get('motivo'))?.slice(0, 200);
-  exigir(motivo, 'Escribe por qué se rechaza (ej. no llegó la plata a la cuenta).');
+export const tiendaConfirmarRecepcion = accion(null, async (ctx, fd) => {
+  let doc;
   await transaccion(async q => {
-    const [p] = await q('select * from consignacion_pagos where id = $1', [texto(fd.get('id'))]);
-    exigir(p, 'Pago no encontrado.');
-    await consignatarioPermitido(q, ctx, p.consignatario_id);
-    exigir(p.estado === 'por_verificar', 'Ese pago ya se revisó.');
-    await q(`update consignacion_pagos set estado = 'rechazado', verificado_por = $2, verificado_en = now(), motivo_rechazo = $3 where id = $1`, [p.id, ctx.usuario.id, motivo]);
-    const ids = (await q(`update consignacion_items set estado = 'vendido', pago_id = null where pago_id = $1 returning id`, [p.id])).map(r => r.id);
-    await evento(q, ids, 'Pago rechazado', `${cop(p.monto)} · ${motivo}`, ctx.usuario.id);
+    exigir(uuid(fd.get('id')), 'Entrega no válida.');
+    const [e] = await q(`select e.* from consig_entregas e join consignatarios c on c.id = e.consignatario_id
+                         where e.id = $1 and c.usuario_id = $2 and c.activo for update of e`, [fd.get('id'), ctx.usuario.id]);
+    exigir(e, 'Entrega no encontrada.');
+    doc = await recibir(q, e, ctx, fd);
   }, ctx.usuario.id);
-  return { ok: true, mensaje: 'Pago rechazado: las unidades quedan otra vez por pagar.' };
-});
-
-// La tienda nos pagó en persona: lo registramos nosotros y queda verificado de una vez
-export const registrarPagoNuestro = accion('consignacion', async (ctx, fd) => {
-  const ids = marcados(fd);
-  exigir(ids.length, 'Marca las unidades que pagó.');
-  let msg;
-  await transaccion(async q => {
-    const c = await consignatarioPermitido(q, ctx, texto(fd.get('consignatario_id')));
-    const items = await q(`select id, costo from consignacion_items where id = any($1) and consignatario_id = $2 and estado in ('en_tienda', 'vendido')`, [ids, c.id]);
-    exigir(items.length === ids.length, 'Alguna unidad ya no está pendiente de pago. Recarga la página.');
-    const total = items.reduce((s, i) => s + Number(i.costo), 0), fecha = fechaDe(fd);
-    const mov = await ingresoLibro(q, ctx, c, texto(fd.get('destino')), fecha, total, `Pago consignación ${c.nombre}`);
-    const [p] = await q(`insert into consignacion_pagos (consignatario_id, fecha, monto, medio, nota, estado, reportado_por, verificado_por, verificado_en, movimiento_id)
-                         values ($1,$2,$3,$4,$5,'verificado',$6,$6,now(),$7) returning id`,
-      [c.id, fecha, total, texto(fd.get('medio'))?.slice(0, 40) ?? null, 'Registrado por nosotros', ctx.usuario.id, mov]);
-    await q(`update consignacion_items set estado = 'pagado', pago_id = $2, vendido_en = coalesce(vendido_en, $3) where id = any($1)`, [ids, p.id, fecha]);
-    await evento(q, ids, 'Pagada (registrado por nosotros)', `${cop(total)} en total${mov ? ' · entró al Libro diario' : ''}`, ctx.usuario.id);
-    msg = `Pago de ${cop(total)} registrado: ${ids.length} ${ids.length === 1 ? 'unidad pagada' : 'unidades pagadas'}.`;
-  }, ctx.usuario.id);
-  return { ok: true, mensaje: msg };
-});
-
-// ───────── Lado de la tienda (entra con su usuario) ─────────
-
-export const tiendaMarcarVendidos = accion(null, async (ctx, fd) => {
-  const ids = marcados(fd);
-  exigir(ids.length, 'Marca las unidades que vendiste.');
-  await transaccion(async q => {
-    const c = await miTienda(q, ctx);
-    const n = (await q(`update consignacion_items set estado = 'vendido', vendido_en = $3 where id = any($1) and consignatario_id = $2 and estado = 'en_tienda' returning id`,
-      [ids, c.id, fechaDe(fd)])).map(r => r.id);
-    exigir(n.length === ids.length, 'Alguna unidad ya no está en tu tienda. Recarga la página.');
-    await evento(q, n, 'Vendida (reportado por la tienda)', null, ctx.usuario.id);
-  }, ctx.usuario.id);
-  return { ok: true, mensaje: `${ids.length} ${ids.length === 1 ? 'unidad marcada' : 'unidades marcadas'} como vendida. Queda por pagar.` };
-});
-
-export const tiendaDeshacerVenta = accion(null, async (ctx, fd) => {
-  await transaccion(async q => {
-    const c = await miTienda(q, ctx);
-    const n = (await q(`update consignacion_items set estado = 'en_tienda', vendido_en = null where id = $1 and consignatario_id = $2 and estado = 'vendido' returning id`,
-      [texto(fd.get('id')), c.id])).map(r => r.id);
-    exigir(n.length, 'Esa unidad no se puede devolver a la tienda.');
-    await evento(q, n, 'Venta deshecha por la tienda', null, ctx.usuario.id);
-  }, ctx.usuario.id);
-  return { ok: true, mensaje: 'Listo: la unidad sigue en tu tienda.' };
-});
-
-// La tienda reporta que nos pagó unas unidades; nosotros lo verificamos
-export const tiendaReportarPago = accion(null, async (ctx, fd) => {
-  const ids = marcados(fd);
-  exigir(ids.length, 'Marca las unidades que estás pagando.');
-  const medio = texto(fd.get('medio'))?.slice(0, 40);
-  exigir(medio, 'Elige cómo pagaste.');
-  let msg;
-  await transaccion(async q => {
-    const c = await miTienda(q, ctx);
-    const items = await q(`select id, costo from consignacion_items where id = any($1) and consignatario_id = $2 and estado in ('en_tienda', 'vendido')`, [ids, c.id]);
-    exigir(items.length === ids.length, 'Alguna unidad ya tiene un pago reportado. Recarga la página.');
-    const total = items.reduce((s, i) => s + Number(i.costo), 0), fecha = fechaDe(fd);
-    const [p] = await q(`insert into consignacion_pagos (consignatario_id, fecha, monto, medio, referencia, nota, reportado_por) values ($1,$2,$3,$4,$5,$6,$7) returning id`,
-      [c.id, fecha, total, medio, texto(fd.get('referencia'))?.slice(0, 80) ?? null, texto(fd.get('nota'))?.slice(0, 200) ?? null, ctx.usuario.id]);
-    await guardarComprobante(q, { empresaId: c.empresa_id, destino: 'consignacion', registroId: p.id, archivo: fd.get('archivo') });
-    await q(`update consignacion_items set estado = 'pago_reportado', pago_id = $2, vendido_en = coalesce(vendido_en, $3) where id = any($1)`, [ids, p.id, fecha]);
-    await evento(q, ids, 'Pago reportado por la tienda', `${cop(total)} por ${medio}`, ctx.usuario.id);
-    msg = `Pago de ${cop(total)} reportado. Queda por verificar: te avisamos cuando lo confirmemos.`;
-  }, ctx.usuario.id);
-  return { ok: true, mensaje: msg };
-});
-
-// La tienda se equivocó en el reporte: lo quita mientras no se haya verificado
-export const tiendaQuitarReporte = accion(null, async (ctx, fd) => {
-  await transaccion(async q => {
-    const c = await miTienda(q, ctx);
-    const [p] = await q(`select id from consignacion_pagos where id = $1 and consignatario_id = $2 and estado = 'por_verificar'`, [texto(fd.get('id')), c.id]);
-    exigir(p, 'Ese pago ya se revisó: no se puede quitar.');
-    const ids = (await q(`update consignacion_items set estado = 'vendido', pago_id = null where pago_id = $1 returning id`, [p.id])).map(r => r.id);
-    await evento(q, ids, 'Reporte de pago quitado por la tienda', null, ctx.usuario.id);
-    await q('delete from consignacion_pagos where id = $1', [p.id]);
-  }, ctx.usuario.id);
-  return { ok: true, mensaje: 'Reporte quitado: las unidades quedan por pagar.' };
+  return { ok: true, mensaje: `Recibiste la entrega ${doc}. Ya puedes imprimir el acta de recepción.` };
 });
