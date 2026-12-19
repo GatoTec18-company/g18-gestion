@@ -8,7 +8,7 @@ const uuid = v => /^[0-9a-f-]{36}$/i.test(v ?? '');
 
 export const subirComprobante = accion(null, async (ctx, fd) => {
   const destino = texto(fd.get('destino')), id = texto(fd.get('id'));
-  exigir(DESTINOS[destino] && uuid(id), 'Registro no válido.');
+  exigir(DESTINOS[destino]?.tabla && uuid(id), 'Registro no válido.');
   await transaccion(async q => {
     const [r] = await q(`select empresa_id from ${DESTINOS[destino].tabla} where id = $1`, [id]);
     exigir(r && puedeEnEmpresa(ctx, destino, r.empresa_id), 'No tienes permiso para adjuntar aquí.');

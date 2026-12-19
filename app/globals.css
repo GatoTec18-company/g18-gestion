@@ -355,3 +355,8 @@ details > summary { cursor: pointer; color: var(--marca); font-weight: 600; font
 .fila-mes td { background: var(--marca-claro); font-size: .85em; padding-top: 6px; padding-bottom: 6px; }
 tr.muted-suave td { opacity: .7; }
 tr.fila-pago td { background: var(--verde-f); }
+/* Consignación: detalle de cada unidad (historial y acciones) */
+details.mini-det > summary { cursor: pointer; color: var(--marca); font-size: .9em; }
+details.mini-det[open] { min-width: min(420px, 80vw); text-align: left; }
+.historial-unidad { margin: 8px 0; padding-left: 18px; font-size: .9em; }
+.historial-unidad li { margin-bottom: 6px; }

@@ -13,7 +13,10 @@ export async function GET(_req, { params }) {
     throw e;
   }
   const c = await uno('select * from comprobantes where id = $1', [id]);
-  if (!c || !puedeEnEmpresa(ctx, destinoDeFila(c), c.empresa_id)) return new Response('No encontrado', { status: 404 });
+  // El comprobante de un pago de consignación también lo ve la tienda que lo subió
+  const deSuTienda = c?.consignacion_pago_id && await uno(`select 1 from consignacion_pagos p join consignatarios t on t.id = p.consignatario_id
+                                                          where p.id = $1 and t.usuario_id = $2`, [c.consignacion_pago_id, ctx.usuario.id]);
+  if (!c || !(deSuTienda || puedeEnEmpresa(ctx, destinoDeFila(c), c.empresa_id))) return new Response('No encontrado', { status: 404 });
   return new Response(c.datos, {
     headers: {
       'Content-Type': c.tipo,
