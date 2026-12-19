@@ -52,6 +52,7 @@ export default async function Usuarios({ searchParams }) {
               <FormAccion action={actualizarUsuario} boton="Guardar cambios" limpiar={false}>
                 <input type="hidden" name="user_id" value={u.user_id} />
                 <label>Nombre<input name="nombre" defaultValue={u.nombre} /></label>
+                <label>Correo (para iniciar sesión)<input name="email" type="email" defaultValue={u.email} required autoComplete="off" /></label>
                 <label className="casilla" style={{ flexDirection: 'row' }}><input type="checkbox" name="activo" defaultChecked={u.activo} /> <span>Activo<small>Si lo desactivas, no puede entrar.</small></span></label>
                 <CamposPermisos rolInicial={u.rol} permisosIniciales={u.permisos} />
               </FormAccion>

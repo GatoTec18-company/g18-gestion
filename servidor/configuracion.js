@@ -78,15 +78,25 @@ export const actualizarUsuario = accion('configuracion', async (ctx, fd) => {
   const activo = fd.get('activo') === 'on';
   exigir(ROLES[rol], 'Rol no válido.');
   exigir(userId !== ctx.usuario.id || (rol === 'admin' && activo), 'No puedes quitarte a ti mismo el rol de administrador ni desactivarte.');
+  let cambioCorreo = null;
   await transaccion(async q => {
     const r = await q('select 1 from miembros where user_id = $1 and empresa_id = $2', [userId, ctx.empresaId]);
     exigir(r.length, 'Usuario no encontrado en esta empresa.');
     await q(`update miembros set nombre = coalesce($3, nombre), rol = $4, permisos = $5, activo = $6 where user_id = $1 and empresa_id = $2`,
       [userId, ctx.empresaId, texto(fd.get('nombre')), rol, rol === 'admin' ? {} : permisosDe(fd), activo]);
+    // Corregir el correo con el que inicia sesión (es el mismo en las dos empresas)
+    if (fd.has('email')) {
+      const email = String(fd.get('email') ?? '').trim().toLowerCase();
+      exigir(correoValido(email), 'Escribe un correo válido (con él inicia sesión).');
+      const [otro] = await q('select 1 from usuarios where lower(email) = $1 and id <> $2', [email, userId]);
+      exigir(!otro, 'Ese correo ya lo usa otro usuario.');
+      const [antes] = await q('select email from usuarios where id = $1', [userId]);
+      if (antes.email.toLowerCase() !== email) { await q('update usuarios set email = $2 where id = $1', [userId, email]); cambioCorreo = email; }
+    }
     const [{ n }] = await q(`select count(*)::int n from miembros where empresa_id = $1 and rol = 'admin' and activo`, [ctx.empresaId]);
     exigir(n > 0, 'Debe quedar al menos un administrador activo.');
   }, ctx.usuario.id);
-  return { ok: true, mensaje: 'Usuario actualizado.' };
+  return { ok: true, mensaje: cambioCorreo ? `Usuario actualizado. Desde ahora inicia sesión con ${cambioCorreo} (la contraseña sigue igual).` : 'Usuario actualizado.' };
 });
 
 export const restablecerClave = accion('configuracion', async (ctx, fd) => {
