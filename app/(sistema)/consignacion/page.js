@@ -3,13 +3,15 @@ import { redirect } from 'next/navigation';
 import { sql } from '@/lib/db';
 import { contexto } from '@/lib/sesion';
 import { cop, fecha, num } from '@/lib/formato';
-import { empresasConsignacion, enlaceDoc, ESTADOS_DOC, ESTADOS_ENTREGA, inventarioPorLinea, numeroDoc, TIPOS_DOC } from '@/lib/consignacion';
+import { cartera, empresasConsignacion, enlaceDoc, ESTADOS_DOC, ESTADOS_ENTREGA, ESTADOS_RC, estadoLiq, inventarioPorLinea, MEDIOS_RC, numeroDoc, TIPOS_DOC } from '@/lib/consignacion';
+import { hoy } from '@/lib/fechas';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import Acciones from '@/components/ui/Acciones';
 import FormAccion from '@/components/formularios/FormAccion';
 import { guardarConsignatario, guardarProducto } from '@/servidor/consignacion';
 
 const PESTANAS = [['resumen', 'Resumen'], ['entregas', 'Entregas'], ['ventas', 'Ventas'], ['devoluciones', 'Devoluciones'], ['conciliaciones', 'Conciliaciones'],
+  ['cartera', 'Cartera'], ['liquidaciones', 'Liquidaciones'], ['recaudos', 'Pagos'],
   ['productos', 'Productos'], ['consignatarios', 'Consignatarios'], ['movimientos', 'Movimientos']];
 const DOC_TAB = { ventas: 'rv', devoluciones: 'dev', conciliaciones: 'aj' };
 const Estado = ({ e }) => <span className={`chip ${ESTADOS_ENTREGA[e][1]}`}>{ESTADOS_ENTREGA[e][0]}</span>;
@@ -164,6 +166,70 @@ export default async function Consignacion({ searchParams }) {
               <td>{x.codigo} · {x.nombre}</td>{variasEmpresas && <td>{empresaCorta(x.empresa_id)}</td>}<td className="n">{x.unidades ?? 0}</td>
               {tipo === 'rv' && <td className="n">{cop(x.valor)}</td>}<td className="muted">{tipo === 'rv' ? { tienda: 'La tienda', empresa: 'Nosotros', conciliacion: 'Conciliación' }[x.detalle] : x.detalle ?? '—'}</td>
               <td><span className={`chip ${E[x.estado][1]}`}>{E[x.estado][0]}</span></td></tr>))}</tbody>
+        </table></div>)}
+    </section>;
+  }
+
+  if (tab === 'cartera') {
+    const k = (await cartera(ids)).filter(x => x.saldo > 0 || x.por_liquidar > 0 || x.a_favor > 0 || x.por_verificar > 0 || x.activo);
+    const s = f => k.reduce((a, x) => a + Number(x[f]), 0);
+    cuerpo = <>
+      <section className="kpis">
+        <div className="kpi"><div className="et">Nos deben (liquidado)</div><div className="va">{cop(s('saldo'))}</div><div className="de">{cop(s('vencido'))} vencido</div></div>
+        <div className="kpi"><div className="et">Por liquidar</div><div className="va">{cop(s('por_liquidar'))}</div><div className="de">{s('und_por_liquidar')} und. vendidas y aprobadas, a precio pactado</div></div>
+        <div className="kpi"><div className="et">Pagos por verificar</div><div className={`va ${s('por_verificar') ? 'neg' : ''}`}>{cop(s('por_verificar'))}</div><div className="de">reportados por las tiendas</div></div>
+        <div className="kpi"><div className="et">Saldos a favor</div><div className="va">{cop(s('a_favor'))}</div><div className="de">pagos verificados sin liquidación que cubrir</div></div>
+      </section>
+      <section className="caja">
+        <h2>Cartera por consignatario</h2>
+        <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {opera.length > 0 && <><Link className="btn btn-link" href="/consignacion/liquidar">Liquidar ventas</Link><Link className="btn-sec btn-link" href="/consignacion/pago">+ Registrar pago</Link></>}
+          <a className="btn-sec btn-link" href="/api/exportar?tipo=consig_cartera">⬇ Excel de cartera</a></p>
+        <div className="tabla-cont"><table>
+          <thead><tr><th>Consignatario</th>{variasEmpresas && <th>Empresa</th>}<th className="n">Por liquidar</th><th className="n">Saldo liquidado</th><th className="n">Vencido</th><th className="n">A favor</th><th className="n">Por verificar</th><th /></tr></thead>
+          <tbody>{k.map(x => (
+            <tr key={x.id}><td>{x.codigo} · {x.nombre}</td>{variasEmpresas && <td>{empresaCorta(x.empresa_id)}</td>}
+              <td className="n">{x.por_liquidar > 0 ? <Link href={`/consignacion/liquidar?c=${x.id}`}>{cop(x.por_liquidar)}</Link> : '—'}</td>
+              <td className="n"><b>{x.saldo > 0 ? cop(x.saldo) : '—'}</b></td><td className={`n ${x.vencido > 0 ? 'neg' : ''}`}>{x.vencido > 0 ? cop(x.vencido) : '—'}</td>
+              <td className="n">{x.a_favor > 0 ? cop(x.a_favor) : '—'}</td><td className="n">{x.por_verificar > 0 ? cop(x.por_verificar) : '—'}</td>
+              <td><Link href={`/consignacion/cuenta/${x.id}`}>Estado de cuenta</Link></td></tr>))}</tbody>
+        </table></div>
+      </section>
+    </>;
+  }
+
+  if (tab === 'liquidaciones' || tab === 'recaudos') {
+    const liq = tab === 'liquidaciones';
+    const estado = sp.estado ?? null;
+    const docs = liq
+      ? await sql(`select l.*, c.codigo, c.nombre from v_consig_liquidaciones l join consignatarios c on c.id = l.consignatario_id
+          where l.empresa_id = any($1) and ($2::uuid is null or l.consignatario_id = $2) order by l.fecha desc, l.numero desc limit 300`, [ids, sel?.id ?? null])
+      : await sql(`select r.*, c.codigo, c.nombre from v_consig_recaudos r join consignatarios c on c.id = r.consignatario_id
+          where r.empresa_id = any($1) and ($2::uuid is null or r.consignatario_id = $2) and ($3::text is null or r.estado = $3) order by r.fecha desc, r.numero desc limit 300`, [ids, sel?.id ?? null, estado]);
+    const h = hoy();
+    const lista = liq && estado ? docs.filter(d => estadoLiq(d, h)[0] === estado) : docs;
+    const enlace = e => `/consignacion?tab=${tab}${sel ? `&c=${sel.id}` : ''}${e ? `&estado=${encodeURIComponent(e)}` : ''}`;
+    const filtros = liq ? ['Por pagar', 'Abonada', 'Vencida', 'Pagada', 'Anulada'].map(e => [e, e]) : Object.entries(ESTADOS_RC).map(([k2, [t]]) => [k2, t.split(' ·')[0]]);
+    cuerpo = <section className="caja">
+      <h2>{liq ? 'Liquidaciones' : 'Pagos de los consignatarios'} <small>{liq ? 'lo que cada tienda debe por sus ventas aprobadas' : 'la tienda reporta → verificamos → se aplica a sus liquidaciones'}</small></h2>
+      {opera.length > 0 && <p><Link className="btn btn-link" href={liq ? '/consignacion/liquidar' : '/consignacion/pago'}>{liq ? 'Liquidar ventas' : '+ Registrar pago'}</Link></p>}
+      {filtroTiendas(tab)}
+      <div className="filtros"><Link href={enlace(null)} className={!estado ? 'activo' : ''}>Todos</Link>
+        {filtros.map(([k2, t]) => <Link key={k2} href={enlace(k2)} className={estado === k2 ? 'activo' : ''}>{t}</Link>)}</div>
+      {lista.length === 0 ? <Vacio>No hay documentos en esta vista.</Vacio> : (
+        <div className="tabla-cont"><table>
+          {liq ? <>
+            <thead><tr><th>N°</th><th>Fecha</th><th>Consignatario</th><th className="n">Und.</th><th className="n">Total</th><th className="n">Saldo</th><th>Vence</th><th>Estado</th></tr></thead>
+            <tbody>{lista.map(x => { const [t, tono] = estadoLiq(x, h); return (
+              <tr key={x.id}><td><Link href={`/consignacion/doc/liq/${x.id}`}><b>{numeroDoc('LIQ', x.numero)}</b></Link></td><td>{fecha(x.fecha)}</td><td>{x.codigo} · {x.nombre}</td>
+                <td className="n">{x.unidades}</td><td className="n">{cop(x.total)}</td><td className="n">{x.estado === 'emitida' ? cop(x.saldo) : '—'}</td><td>{fecha(x.vence)}</td>
+                <td><span className={`chip ${tono}`}>{t}</span></td></tr>); })}</tbody></>
+          : <>
+            <thead><tr><th>N°</th><th>Fecha</th><th>Consignatario</th><th className="n">Valor</th><th>Medio</th><th>Origen</th><th>Libro diario</th><th>Estado</th></tr></thead>
+            <tbody>{lista.map(x => (
+              <tr key={x.id}><td><Link href={`/consignacion/doc/rc/${x.id}`}><b>{numeroDoc('RC', x.numero)}</b></Link></td><td>{fecha(x.fecha)}</td><td>{x.codigo} · {x.nombre}</td>
+                <td className="n">{cop(x.monto)}</td><td>{MEDIOS_RC[x.medio]}</td><td>{x.origen === 'tienda' ? 'La tienda' : 'Nosotros'}</td><td>{x.movimiento_id ? '✓' : '—'}</td>
+                <td><span className={`chip ${ESTADOS_RC[x.estado][1]}`}>{ESTADOS_RC[x.estado][0]}</span></td></tr>))}</tbody></>}
         </table></div>)}
     </section>;
   }

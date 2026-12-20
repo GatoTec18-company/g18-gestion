@@ -113,6 +113,18 @@ const TIPOS = {
       ['Total venta', f => f.cantidad * f.precio_venta - f.descuento + f.impuesto], ['Precio pactado', 'precio_pactado'], ['Nos debe', f => f.cantidad * f.precio_pactado],
       ['Costo', f => f.cantidad * f.costo_unitario], ['Seriales', 'seriales'], ['Liquidada', 'liquidada']], filas }] };
   },
+  async consig_cartera(ctx) {
+    const ids = [...new Set(['consignacion_ver', 'consignacion', 'consignacion_autorizar'].flatMap(p => ctx.empresasCon(p)))];
+    const filas = await sql(`select 'LIQ-' || lpad(l.numero::text, 4, '0') liquidacion, l.fecha, l.corte, l.vence, c.codigo, c.nombre consignatario, split_part(em.nombre, ' ', 1) empresa,
+        l.modelo, l.unidades, l.venta_bruta, l.comision, l.subtotal, l.iva, l.retencion, l.total, l.pagado, l.saldo,
+        case when l.saldo <= 0.5 then 'Pagada' when l.vence < (now() at time zone 'America/Bogota')::date then 'Vencida' else 'Por pagar' end estado
+      from v_consig_liquidaciones l join consignatarios c on c.id = l.consignatario_id join empresas em on em.id = l.empresa_id
+      where l.empresa_id = any($1) and l.estado = 'emitida' order by c.nombre, l.fecha`, [ids]);
+    return { permiso: ids.length ? null : 'consignacion', nombre: 'cartera_consignacion', secciones: [{ columnas: [['Liquidación', 'liquidacion'], ['Fecha', 'fecha'],
+      ['Corte', 'corte'], ['Vence', 'vence'], ['Código', 'codigo'], ['Consignatario', 'consignatario'], ['Empresa', 'empresa'], ['Modelo', 'modelo'], ['Unidades', 'unidades'],
+      ['Venta tienda', 'venta_bruta'], ['Comisión', 'comision'], ['Subtotal', 'subtotal'], ['IVA', 'iva'], ['Retención', 'retencion'], ['Total', 'total'],
+      ['Pagado', 'pagado'], ['Saldo', 'saldo'], ['Estado', 'estado']], filas }] };
+  },
   async cierre(ctx, mes) {
     const r = await resumenMes(ctx.empresaId, `${mes}-01`);
     const kv = [['Ventas', r.ventas], ['  Efectivo', r.ventasEfectivo], ['  Cuentas', r.ventasBanco], ['Egresos', r.egresos], ['Flujo neto', r.flujo],

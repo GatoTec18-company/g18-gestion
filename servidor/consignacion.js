@@ -3,7 +3,7 @@ import { transaccion } from '@/lib/db';
 import { fechaValida, monto, texto } from '@/lib/entrada';
 import { hoy } from '@/lib/fechas';
 import { guardarComprobante } from '@/lib/comprobantes';
-import { numeroDoc, TIPOS_DOC } from '@/lib/consignacion';
+import { calcularLiquidacion, numeroDoc, TIPOS_DOC, ventasPorLiquidar } from '@/lib/consignacion';
 import { redirect } from 'next/navigation';
 import { accion, Aviso, empresaElegida, exigir } from './comun';
 
@@ -610,4 +610,176 @@ export const anularConciliacion = accion('consignacion', async (ctx, fd) => {
     await q(`update consig_conciliaciones set estado = 'anulada', anulado_por = $2, anulado_en = now(), motivo_anulacion = $3 where id = $1`, [a.id, ctx.usuario.id, motivo]);
   }, ctx.usuario.id);
   return { ok: true, mensaje: `Conciliación ${doc} anulada.` };
+});
+
+// ═════════ Etapa 3: liquidaciones (LIQ) y recaudos (RC) ═════════
+
+const MEDIOS = ['transferencia', 'consignacion', 'efectivo', 'otro'];
+const sigDoc = async (q, empresa, tipo) => (await q(`select siguiente_numero($1, $2) n`, [empresa, `consig_${tipo}`]))[0].n;
+
+// Aplica la plata verificada que no se ha usado a las liquidaciones con saldo, de la más antigua a la más nueva
+async function aplicarSaldos(q, consignatarioId) {
+  await q('select id from consignatarios where id = $1 for update', [consignatarioId]);
+  const recaudos = await q(`select id, sin_aplicar from v_consig_recaudos where consignatario_id = $1 and estado = 'verificado' and sin_aplicar > 0 order by fecha, numero`, [consignatarioId]);
+  const liqs = await q(`select id, saldo from v_consig_liquidaciones where consignatario_id = $1 and estado = 'emitida' and saldo > 0 order by vence, numero`, [consignatarioId]);
+  let i = 0;
+  for (const r of recaudos) {
+    let queda = Number(r.sin_aplicar);
+    while (queda > 0 && i < liqs.length) {
+      const m = Math.min(queda, Number(liqs[i].saldo));
+      await q(`insert into consig_aplicaciones (recaudo_id, liquidacion_id, monto) values ($1,$2,$3)
+               on conflict (recaudo_id, liquidacion_id) do update set monto = consig_aplicaciones.monto + excluded.monto`, [r.id, liqs[i].id, m]);
+      queda -= m; liqs[i].saldo -= m;
+      if (liqs[i].saldo <= 0) i++;
+    }
+  }
+}
+
+// ───────── Liquidaciones ─────────
+
+export const crearLiquidacion = accion('consignacion', async (ctx, fd) => {
+  let id;
+  await transaccion(async q => {
+    const c = await registro(q, ctx, 'consignatarios', texto(fd.get('consignatario_id')), 'consignacion', 'Consignatario');
+    const corte = fd.get('corte');
+    exigir(fechaValida(corte) && corte <= hoy(), 'La fecha de corte no es válida.');
+    const lineas = await ventasPorLiquidar(c.id, corte, q);
+    exigir(lineas.length, 'No hay ventas aprobadas por liquidar hasta esa fecha.');
+    const vistas = fd.getAll('linea').map(String).sort().join();
+    exigir(vistas === lineas.map(l => l.id).sort().join(), 'Las ventas por liquidar cambiaron mientras revisabas. Recarga la página.');
+    exigir(c.modelo !== 'comision' || c.comision_pct != null, 'Este consignatario es por comisión pero no tiene porcentaje.');
+    const t = calcularLiquidacion(lineas, c);
+    exigir(t.total > 0, 'El total de la liquidación debe ser mayor que cero.');
+    const fecha = fechaDoc(fd.get('fecha'));
+    const n = await sigDoc(q, c.empresa_id, 'LIQ');
+    const [l] = await q(`insert into consig_liquidaciones (empresa_id, numero, consignatario_id, fecha, corte, vence, modelo, comision_pct, iva_pct, retencion_pct,
+        unidades, venta_bruta, valor_pactado, comision, subtotal, iva, retencion, total, observaciones, creado_por)
+      values ($1,$2,$3,$4,$5,($4::date + $6::int),$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) returning id`,
+      [c.empresa_id, n, c.id, fecha, corte, c.plazo_dias ?? 0, c.modelo, c.modelo === 'comision' ? c.comision_pct : null, c.iva_pct, c.retencion_pct,
+       t.unidades, t.venta_bruta, t.valor_pactado, t.comision, t.subtotal, t.iva, t.retencion, t.total, corto(fd.get('observaciones'), 500), ctx.usuario.id]);
+    await q('update consig_venta_lineas set liquidacion_id = $1 where id = any($2)', [l.id, lineas.map(x => x.id)]);
+    await aplicarSaldos(q, c.id);
+    id = l.id;
+  }, ctx.usuario.id);
+  redirect(`/consignacion/doc/liq/${id}?nuevo=1`);
+});
+
+export const anularLiquidacion = accion('consignacion_autorizar', async (ctx, fd) => {
+  const motivo = corto(fd.get('motivo'), 300);
+  exigir(motivo, 'Escribe el motivo de la anulación.');
+  let doc;
+  await transaccion(async q => {
+    const l = await registro(q, ctx, 'consig_liquidaciones', texto(fd.get('id')), 'consignacion_autorizar', 'Liquidación');
+    exigir(l.estado === 'emitida', 'Esa liquidación ya está anulada.');
+    doc = numeroDoc('LIQ', l.numero);
+    await q('delete from consig_aplicaciones where liquidacion_id = $1', [l.id]);
+    await q('update consig_venta_lineas set liquidacion_id = null where liquidacion_id = $1', [l.id]);
+    await q(`update consig_liquidaciones set estado = 'anulada', anulado_por = $2, anulado_en = now(), motivo_anulacion = $3 where id = $1`, [l.id, ctx.usuario.id, motivo]);
+    await aplicarSaldos(q, l.consignatario_id);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: `Liquidación ${doc} anulada: sus ventas vuelven a quedar por liquidar y lo pagado queda como saldo a favor.` };
+});
+
+// ───────── Recaudos ─────────
+
+// Ingreso en el Libro diario de la empresa dueña de la mercancía
+async function ingresoLibro(q, ctx, r, c, cuenta) {
+  exigir(ctx.empresasCon('libro').includes(r.empresa_id), 'Necesitas permiso del Libro diario para registrar la entrada de la plata.');
+  exigir(uuid(cuenta), 'Elige la cuenta a la que entró la plata.');
+  const [cu] = await q('select id from cuentas where id = $1 and empresa_id = $2 and activa', [cuenta, r.empresa_id]);
+  exigir(cu, 'Esa cuenta no es de la empresa dueña de la mercancía.');
+  const [m] = await q(`insert into movimientos (empresa_id, fecha, tipo, cuenta_id, monto, concepto, tercero_id, creado_por) values ($1,$2,'ingreso',$3,$4,$5,$6,$7) returning id`,
+    [r.empresa_id, r.fecha, cuenta, r.monto, `Recaudo ${numeroDoc('RC', r.numero)} · consignación ${c.nombre}`, c.tercero_id, ctx.usuario.id]);
+  return m.id;
+}
+
+async function verificar(q, ctx, r, fd) {
+  const [c] = await q('select * from consignatarios where id = $1', [r.consignatario_id]);
+  const destino = String(fd.get('destino') ?? '');
+  const mov = destino.startsWith('cuenta:') ? await ingresoLibro(q, ctx, r, c, destino.slice(7)) : null;
+  await q(`update consig_recaudos set estado = 'verificado', verificado_por = $2, verificado_en = now(), movimiento_id = $3 where id = $1`, [r.id, ctx.usuario.id, mov]);
+  await aplicarSaldos(q, r.consignatario_id);
+  return mov;
+}
+
+async function crearRecaudo(q, ctx, c, fd, origen) {
+  const valor = monto(fd.get('monto'));
+  exigir(valor > 0, 'Escribe cuánto pagó.');
+  const medio = String(fd.get('medio') ?? '');
+  exigir(MEDIOS.includes(medio), 'Elige cómo pagó.');
+  const n = await sigDoc(q, c.empresa_id, 'RC');
+  const [r] = await q(`insert into consig_recaudos (empresa_id, numero, consignatario_id, fecha, monto, medio, referencia, origen, nota, reportado_por)
+    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,
+    [c.empresa_id, n, c.id, fechaDoc(fd.get('fecha')), valor, medio, corto(fd.get('referencia'), 80), origen, corto(fd.get('nota'), 300), ctx.usuario.id]);
+  await guardarComprobante(q, { empresaId: c.empresa_id, destino: 'consig_recaudo', registroId: r.id, archivo: fd.get('archivo') });
+  return r;
+}
+
+export const tiendaReportarPago = accion(null, async (ctx, fd) => {
+  let r;
+  await transaccion(async q => {
+    const c = await miTienda(q, ctx);
+    if (medioSinSoporte(fd)) exigir(false, 'Adjunta el comprobante de la transferencia o consignación.');
+    r = await crearRecaudo(q, ctx, c, fd, 'tienda');
+  }, ctx.usuario.id);
+  redirect(`/consignacion/doc/rc/${r.id}?nuevo=1`);
+});
+const medioSinSoporte = fd => ['transferencia', 'consignacion'].includes(String(fd.get('medio'))) && !(fd.get('archivo')?.size > 0);
+
+export const registrarRecaudo = accion('consignacion', async (ctx, fd) => {
+  let r;
+  await transaccion(async q => {
+    const c = await registro(q, ctx, 'consignatarios', texto(fd.get('consignatario_id')), 'consignacion', 'Consignatario');
+    r = await crearRecaudo(q, ctx, c, fd, 'empresa');
+    if (fd.get('verificar') === 'on') {
+      exigir(ctx.empresasCon('consignacion_autorizar').includes(c.empresa_id), 'No tienes permiso para verificar pagos.');
+      await verificar(q, ctx, r, fd);
+    }
+  }, ctx.usuario.id);
+  redirect(`/consignacion/doc/rc/${r.id}?nuevo=1`);
+});
+
+export const verificarRecaudo = accion('consignacion_autorizar', async (ctx, fd) => {
+  let doc, mov;
+  await transaccion(async q => {
+    const r = await registro(q, ctx, 'consig_recaudos', texto(fd.get('id')), 'consignacion_autorizar', 'Pago');
+    exigir(r.estado === 'reportado', 'Ese pago ya se revisó.');
+    doc = numeroDoc('RC', r.numero);
+    mov = await verificar(q, ctx, r, fd);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: `Pago ${doc} verificado y aplicado a lo que debe la tienda.${mov ? ' La entrada quedó en el Libro diario.' : ''}` };
+});
+
+export const rechazarRecaudo = accion('consignacion_autorizar', async (ctx, fd) => {
+  const motivo = corto(fd.get('motivo'), 300);
+  exigir(motivo, 'Escribe por qué se rechaza.');
+  await transaccion(async q => {
+    const r = await registro(q, ctx, 'consig_recaudos', texto(fd.get('id')), 'consignacion_autorizar', 'Pago');
+    exigir(r.estado === 'reportado', 'Ese pago ya se revisó.');
+    await q(`update consig_recaudos set estado = 'rechazado', verificado_por = $2, verificado_en = now(), motivo_rechazo = $3 where id = $1`, [r.id, ctx.usuario.id, motivo]);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: 'Pago rechazado: la tienda ve el motivo.' };
+});
+
+// Reportado: lo anula la tienda o quien opera. Verificado: solo quien autoriza; se quita su entrada del Libro diario.
+export const anularRecaudo = accion(null, async (ctx, fd) => {
+  const motivo = corto(fd.get('motivo'), 300) ?? (fd.get('retirar') ? 'Retirado por la tienda' : null);
+  exigir(motivo, 'Escribe el motivo de la anulación.');
+  let doc;
+  await transaccion(async q => {
+    exigir(uuid(fd.get('id')), 'Pago no válido.');
+    const [r] = await q('select r.*, c.usuario_id tienda from consig_recaudos r join consignatarios c on c.id = r.consignatario_id where r.id = $1 for update of r', [fd.get('id')]);
+    exigir(r && ['reportado', 'verificado'].includes(r.estado), 'Pago no encontrado o ya cerrado.');
+    doc = numeroDoc('RC', r.numero);
+    const autoriza = ctx.empresasCon('consignacion_autorizar').includes(r.empresa_id);
+    if (r.estado === 'reportado') exigir(autoriza || ctx.empresasCon('consignacion').includes(r.empresa_id) || r.tienda === ctx.usuario.id, 'No tienes permiso para anular este pago.');
+    else {
+      exigir(autoriza, 'Un pago verificado solo lo anula quien autoriza consignación.');
+      await q('delete from consig_aplicaciones where recaudo_id = $1', [r.id]);
+      if (r.movimiento_id) await q('delete from movimientos where id = $1', [r.movimiento_id]);
+    }
+    await q(`update consig_recaudos set estado = 'anulado', anulado_por = $2, anulado_en = now(), motivo_anulacion = $3 where id = $1`, [r.id, ctx.usuario.id, motivo]);
+    if (r.estado === 'verificado') await aplicarSaldos(q, r.consignatario_id);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: `Pago ${doc} anulado.` };
 });

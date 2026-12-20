@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { sql } from '@/lib/db';
 import { contexto } from '@/lib/sesion';
 import { cop, fecha, num } from '@/lib/formato';
-import { ESTADOS_DOC, ESTADOS_ENTREGA, lineasLibres, numeroDoc, tiendaDelUsuario } from '@/lib/consignacion';
+import { cartera, ESTADOS_DOC, ESTADOS_ENTREGA, ESTADOS_RC, estadoLiq, lineasLibres, numeroDoc, tiendaDelUsuario } from '@/lib/consignacion';
+import { hoy } from '@/lib/fechas';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
 import { tiendaConfirmarRecepcion } from '@/servidor/consignacion';
@@ -15,7 +16,7 @@ export default async function MiConsignacion({ searchParams }) {
     <Encabezado titulo="Mi consignación" />
     <section className="caja"><p>Tu usuario no está ligado a ninguna tienda en consignación. Pídele al administrador que te lo habilite.</p></section>
   </>);
-  const [lineas, entregas, docs, [deuda]] = await Promise.all([
+  const [lineas, entregas, docs, [k], liqs] = await Promise.all([
     lineasLibres(t.id),
     sql(`select e.id, e.numero, e.fecha, e.estado, e.recepcion_nota,
            (select sum(cantidad)::int from consig_entrega_lineas l where l.entrega_id = e.id) unidades,
@@ -25,14 +26,17 @@ export default async function MiConsignacion({ searchParams }) {
            (select sum(cantidad * precio_pactado) from consig_venta_lineas x where x.venta_id = v.id) valor from consig_ventas v where v.consignatario_id = $1
          union all select 'dev', d.id, d.numero, d.fecha, d.estado, d.motivo, (select sum(cantidad)::int from consig_devolucion_lineas x where x.devolucion_id = d.id), null
            from consig_devoluciones d where d.consignatario_id = $1
+         union all select 'rc', r.id, r.numero, r.fecha, r.estado, r.motivo_rechazo, null, r.monto from consig_recaudos r where r.consignatario_id = $1
          union all select 'aj', a.id, a.numero, a.fecha, a.estado, null, (select count(*)::int from consig_conciliacion_lineas x where x.conciliacion_id = a.id and x.diferencia <> 0), null
            from consig_conciliaciones a where a.consignatario_id = $1 and a.estado <> 'abierta'
          order by fecha desc, numero desc limit 200`, [t.id]),
-    sql(`select coalesce(sum(vl.cantidad * vl.precio_pactado), 0) total, coalesce(sum(vl.cantidad), 0)::int und from consig_venta_lineas vl join consig_ventas v on v.id = vl.venta_id
-         where v.consignatario_id = $1 and v.estado = 'aprobado' and vl.liquidacion_id is null`, [t.id]),
+    cartera([t.empresa_id], t.id),
+    sql(`select * from v_consig_liquidaciones where consignatario_id = $1 and estado = 'emitida' order by fecha desc, numero desc limit 50`, [t.id]),
   ]);
   const libres = lineas.filter(l => l.libre > 0);
-  const PRE = { rv: 'RV', dev: 'DEV', aj: 'AJ' }, NOMBRE = { rv: 'Reporte de venta', dev: 'Devolución', aj: 'Conciliación' };
+  const PRE = { rv: 'RV', dev: 'DEV', aj: 'AJ', rc: 'RC' }, NOMBRE = { rv: 'Reporte de venta', dev: 'Devolución', aj: 'Conciliación', rc: 'Pago' };
+  const ESTADOS = { ...ESTADOS_DOC, rc: ESTADOS_RC };
+  const h = hoy();
   const disponibles = lineas;
   const und = lineas.reduce((s, l) => s + l.disponible, 0);
   const valor = lineas.reduce((s, l) => s + l.disponible * l.precio_pactado, 0);
@@ -44,8 +48,8 @@ export default async function MiConsignacion({ searchParams }) {
       <section className="kpis">
         <div className="kpi"><div className="et">En tu tienda</div><div className="va">{num(und)} und.</div><div className="de">{disponibles.length} {disponibles.length === 1 ? 'línea' : 'líneas'} de producto</div></div>
         <div className="kpi"><div className="et">Valor pactado</div><div className="va">{cop(valor)}</div><div className="de">Lo que nos pagas si vendes todo</div></div>
-        <div className="kpi"><div className="et">Ventas aprobadas por pagar</div><div className={`va ${deuda.total > 0 ? 'neg' : ''}`}>{cop(deuda.total)}</div>
-          <div className="de">{deuda.und} und. · se cobran en la liquidación</div></div>
+        <div className="kpi"><div className="et">Saldo por pagar</div><div className={`va ${k.saldo > 0 ? 'neg' : ''}`}>{cop(k.saldo)}</div>
+          <div className="de">{k.vencido > 0 ? `${cop(k.vencido)} vencido · ` : ''}{k.und_por_liquidar ? `${cop(k.por_liquidar)} en ventas aún sin liquidar` : 'de tus liquidaciones'}</div></div>
         <div className="kpi"><div className="et">Por confirmar</div><div className={`va ${porRecibir.length ? 'neg' : ''}`}>{porRecibir.length}</div>
           <div className="de">{porRecibir.length === 1 ? 'entrega por recibir' : 'entregas por recibir'}</div></div>
       </section>
@@ -88,14 +92,29 @@ export default async function MiConsignacion({ searchParams }) {
         </section>)}
 
       <section className="caja">
-        <h2>Tus reportes, devoluciones y conciliaciones</h2>
+        <h2>Tus liquidaciones <small>lo que nos debes por tus ventas aprobadas</small></h2>
+        <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Link prefetch={false} className="btn btn-link" href="/mi-consignacion/pagar">💵 Reportar un pago</Link>
+          <Link prefetch={false} className="btn-sec btn-link" href={`/consignacion/cuenta/${t.id}`}>Estado de cuenta</Link></p>
+        {k.a_favor > 0 && <p className="aviso ok">Tienes {cop(k.a_favor)} a favor: se aplican a tu próxima liquidación.</p>}
+        {liqs.length === 0 ? <Vacio>Todavía no hay liquidaciones.</Vacio> : (
+          <div className="tabla-cont"><table>
+            <thead><tr><th>N°</th><th>Fecha</th><th className="n">Total</th><th className="n">Saldo</th><th>Vence</th><th>Estado</th></tr></thead>
+            <tbody>{liqs.map(l => { const [e, tono] = estadoLiq(l, h); return (
+              <tr key={l.id}><td><Link prefetch={false} href={`/consignacion/doc/liq/${l.id}`}>{numeroDoc('LIQ', l.numero)}</Link></td><td>{fecha(l.fecha)}</td>
+                <td className="n">{cop(l.total)}</td><td className="n">{cop(l.saldo)}</td><td>{fecha(l.vence)}</td><td><span className={`chip ${tono}`}>{e}</span></td></tr>); })}</tbody>
+          </table></div>)}
+      </section>
+
+      <section className="caja">
+        <h2>Tus reportes, pagos, devoluciones y conciliaciones</h2>
         {docs.length === 0 ? <Vacio>Todavía no hay documentos.</Vacio> : (
           <div className="tabla-cont"><table>
             <thead><tr><th>N°</th><th>Tipo</th><th>Fecha</th><th className="n">Unidades</th><th className="n">Valor pactado</th><th>Estado</th><th>Nota</th></tr></thead>
             <tbody>{docs.map(x => (
               <tr key={x.id}><td><Link prefetch={false} href={`/consignacion/doc/${x.tipo}/${x.id}`}>{numeroDoc(PRE[x.tipo], x.numero)}</Link></td><td>{NOMBRE[x.tipo]}</td><td>{fecha(x.fecha)}</td>
-                <td className="n">{x.unidades ?? 0}{x.tipo === 'aj' ? ' dif.' : ''}</td><td className="n">{x.valor ? cop(x.valor) : '—'}</td>
-                <td><span className={`chip ${ESTADOS_DOC[x.tipo][x.estado][1]}`}>{ESTADOS_DOC[x.tipo][x.estado][0]}</span></td>
+                <td className="n">{x.tipo === 'rc' ? '—' : `${x.unidades ?? 0}${x.tipo === 'aj' ? ' dif.' : ''}`}</td><td className="n">{x.valor ? cop(x.valor) : '—'}</td>
+                <td><span className={`chip ${ESTADOS[x.tipo][x.estado][1]}`}>{ESTADOS[x.tipo][x.estado][0]}</span></td>
                 <td className="muted">{x.estado === 'rechazado' ? `Rechazado: ${x.nota}` : x.tipo === 'dev' ? x.nota : ''}</td></tr>))}</tbody>
           </table></div>)}
       </section>

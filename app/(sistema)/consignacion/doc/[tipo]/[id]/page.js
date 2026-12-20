@@ -73,6 +73,8 @@ export default async function Documento({ params, searchParams }) {
         dev: d.estado === 'recibida' ? `Devolución ${d.doc} registrada y recibida.` : `Devolución ${d.doc} registrada: sale del inventario de la tienda cuando la recibamos.`,
         aj: `Conteo ${d.doc} guardado.` }[tipo]}</p>}
       {d.estado === 'rechazado' && <p className="aviso error">Rechazado: {d.motivo_rechazo}</p>}
+      {tipo === 'rv' && [...new Set(d.lineas.map(l => l.liquidacion_id).filter(Boolean))].map(l => (
+        <p key={l} className="aviso no-imprimir">Esta venta ya está liquidada: <Link href={`/consignacion/doc/liq/${l}`}>ver la liquidación</Link>.</p>))}
       {d.ventaCobro && <p className="aviso">Los faltantes que se cobran quedaron en el reporte de venta <Link href={`/consignacion/doc/rv/${d.ventaCobro.id}`}>{d.ventaCobro.doc}</Link>.</p>}
 
       <article className="recibo documento">
