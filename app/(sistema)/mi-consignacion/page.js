@@ -29,13 +29,14 @@ export default async function MiConsignacion({ searchParams }) {
          union all select 'rc', r.id, r.numero, r.fecha, r.estado, r.motivo_rechazo, null, r.monto from consig_recaudos r where r.consignatario_id = $1
          union all select 'aj', a.id, a.numero, a.fecha, a.estado, null, (select count(*)::int from consig_conciliacion_lineas x where x.conciliacion_id = a.id and x.diferencia <> 0), null
            from consig_conciliaciones a where a.consignatario_id = $1 and a.estado <> 'abierta'
+         union all select 'cie', k.id, k.numero, k.hasta, k.estado, k.salvedad, null, null from consig_cierres k where k.consignatario_id = $1
          order by fecha desc, numero desc limit 200`, [t.id]),
     cartera([t.empresa_id], t.id),
     sql(`select * from v_consig_liquidaciones where consignatario_id = $1 and estado = 'emitida' order by fecha desc, numero desc limit 50`, [t.id]),
   ]);
   const libres = lineas.filter(l => l.libre > 0);
-  const PRE = { rv: 'RV', dev: 'DEV', aj: 'AJ', rc: 'RC' }, NOMBRE = { rv: 'Reporte de venta', dev: 'Devolución', aj: 'Conciliación', rc: 'Pago' };
-  const ESTADOS = { ...ESTADOS_DOC, rc: ESTADOS_RC };
+  const PRE = { rv: 'RV', dev: 'DEV', aj: 'AJ', rc: 'RC', cie: 'CIE' }, NOMBRE = { rv: 'Reporte de venta', dev: 'Devolución', aj: 'Conciliación', rc: 'Pago', cie: 'Acta de cierre' };
+  const ESTADOS = { ...ESTADOS_DOC, rc: ESTADOS_RC, cie: { cerrado: ['Período cerrado', 'verde'], reabierto: ['Reabierto', 'gris'] } };
   const h = hoy();
   const disponibles = lineas;
   const und = lineas.reduce((s, l) => s + l.disponible, 0);
@@ -107,15 +108,15 @@ export default async function MiConsignacion({ searchParams }) {
       </section>
 
       <section className="caja">
-        <h2>Tus reportes, pagos, devoluciones y conciliaciones</h2>
+        <h2>Tus reportes, pagos, devoluciones, conciliaciones y cierres</h2>
         {docs.length === 0 ? <Vacio>Todavía no hay documentos.</Vacio> : (
           <div className="tabla-cont"><table>
             <thead><tr><th>N°</th><th>Tipo</th><th>Fecha</th><th className="n">Unidades</th><th className="n">Valor pactado</th><th>Estado</th><th>Nota</th></tr></thead>
             <tbody>{docs.map(x => (
               <tr key={x.id}><td><Link prefetch={false} href={`/consignacion/doc/${x.tipo}/${x.id}`}>{numeroDoc(PRE[x.tipo], x.numero)}</Link></td><td>{NOMBRE[x.tipo]}</td><td>{fecha(x.fecha)}</td>
-                <td className="n">{x.tipo === 'rc' ? '—' : `${x.unidades ?? 0}${x.tipo === 'aj' ? ' dif.' : ''}`}</td><td className="n">{x.valor ? cop(x.valor) : '—'}</td>
+                <td className="n">{x.tipo === 'rc' || x.tipo === 'cie' ? '—' : `${x.unidades ?? 0}${x.tipo === 'aj' ? ' dif.' : ''}`}</td><td className="n">{x.valor ? cop(x.valor) : '—'}</td>
                 <td><span className={`chip ${ESTADOS[x.tipo][x.estado][1]}`}>{ESTADOS[x.tipo][x.estado][0]}</span></td>
-                <td className="muted">{x.estado === 'rechazado' ? `Rechazado: ${x.nota}` : x.tipo === 'dev' ? x.nota : ''}</td></tr>))}</tbody>
+                <td className="muted">{x.estado === 'rechazado' ? `Rechazado: ${x.nota}` : x.tipo === 'dev' || x.tipo === 'cie' ? x.nota ?? '' : ''}</td></tr>))}</tbody>
           </table></div>)}
       </section>
 

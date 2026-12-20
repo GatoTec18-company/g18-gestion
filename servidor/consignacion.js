@@ -3,7 +3,7 @@ import { transaccion } from '@/lib/db';
 import { fechaValida, monto, texto } from '@/lib/entrada';
 import { hoy } from '@/lib/fechas';
 import { guardarComprobante } from '@/lib/comprobantes';
-import { calcularLiquidacion, numeroDoc, TIPOS_DOC, ventasPorLiquidar } from '@/lib/consignacion';
+import { calcularLiquidacion, numeroDoc, revisarCierre, TIPOS_DOC, ventasPorLiquidar } from '@/lib/consignacion';
 import { redirect } from 'next/navigation';
 import { accion, Aviso, empresaElegida, exigir } from './comun';
 
@@ -782,4 +782,44 @@ export const anularRecaudo = accion(null, async (ctx, fd) => {
     if (r.estado === 'verificado') await aplicarSaldos(q, r.consignatario_id);
   }, ctx.usuario.id);
   return { ok: true, mensaje: `Pago ${doc} anulado.` };
+});
+
+// ═════════ Etapa 5: cierre de la relación por período (CIE) ═════════
+// Cerrar congela todo lo del consignatario hasta la fecha de corte (lo hace un candado en la base de datos).
+// No se cierra con documentos sin revisar; con saldo por cobrar o ventas sin liquidar se puede, pero con salvedad escrita.
+
+export const cerrarPeriodo = accion('consignacion_autorizar', async (ctx, fd) => {
+  const hasta = texto(fd.get('hasta'));
+  exigir(fechaValida(hasta), 'La fecha de corte no es válida.');
+  exigir(hasta <= hoy(), 'No se puede cerrar un período que no ha terminado.');
+  const salvedad = corto(fd.get('salvedad'), 500);
+  let id;
+  await transaccion(async q => {
+    const c = await registro(q, ctx, 'consignatarios', texto(fd.get('consignatario')), 'consignacion_autorizar', 'Consignatario');
+    const r = await revisarCierre(c, hasta);
+    exigir(!r.ultimo || hasta > String(r.ultimo.hasta).slice(0, 10), 'Ya hay un cierre hasta esa fecha o una posterior.');
+    const n = r.pendientes.length;
+    exigir(!n, `Hay ${n} documento${n === 1 ? '' : 's'} sin revisar en el período: apruébalo${n === 1 ? '' : 's'}, recíbelo${n === 1 ? '' : 's'} o anúlalo${n === 1 ? '' : 's'} antes de cerrar.`);
+    exigir(!r.pideSalvedad || salvedad, 'Quedan saldo por cobrar o ventas sin liquidar: escribe la salvedad para cerrar así.');
+    const numero = await sigDoc(q, c.empresa_id, 'CIE');
+    [{ id }] = await q(`insert into consig_cierres (empresa_id, numero, consignatario_id, desde, hasta, resumen, salvedad, creado_por)
+      values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,
+      [c.empresa_id, numero, c.id, r.desde, hasta, JSON.stringify(r.resumen), r.pideSalvedad ? salvedad : null, ctx.usuario.id]);
+  }, ctx.usuario.id);
+  redirect(`/consignacion/doc/cie/${id}?nuevo=1`);
+});
+
+export const reabrirCierre = accion('consignacion_autorizar', async (ctx, fd) => {
+  const motivo = corto(fd.get('motivo'), 300);
+  exigir(motivo, 'Escribe el motivo para reabrir el período.');
+  let doc;
+  await transaccion(async q => {
+    const k = await registro(q, ctx, 'consig_cierres', texto(fd.get('id')), 'consignacion_autorizar', 'Cierre');
+    exigir(k.estado === 'cerrado', 'Ese cierre ya está reabierto.');
+    const [despues] = await q(`select 1 from consig_cierres where consignatario_id = $1 and estado = 'cerrado' and hasta > $2`, [k.consignatario_id, k.hasta]);
+    exigir(!despues, 'Hay un cierre posterior: reabre primero el más reciente.');
+    await q(`update consig_cierres set estado = 'reabierto', reabierto_por = $2, reabierto_en = now(), motivo_reapertura = $3 where id = $1`, [k.id, ctx.usuario.id, motivo]);
+    doc = numeroDoc('CIE', k.numero);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: `Cierre ${doc} reabierto: los documentos de ese período se pueden corregir otra vez.` };
 });

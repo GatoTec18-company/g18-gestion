@@ -13,7 +13,7 @@ import FormAccion from '@/components/formularios/FormAccion';
 import { guardarConsignatario, guardarProducto } from '@/servidor/consignacion';
 
 const PESTANAS = [['tablero', 'Tablero'], ['resumen', 'Inventario'], ['entregas', 'Entregas'], ['ventas', 'Ventas'], ['devoluciones', 'Devoluciones'], ['conciliaciones', 'Conciliaciones'],
-  ['cartera', 'Cartera'], ['liquidaciones', 'Liquidaciones'], ['recaudos', 'Pagos'],
+  ['cartera', 'Cartera'], ['liquidaciones', 'Liquidaciones'], ['recaudos', 'Pagos'], ['cierres', 'Cierres'],
   ['productos', 'Productos'], ['consignatarios', 'Consignatarios'], ['movimientos', 'Movimientos']];
 // $ 1,2 M / $ 350 mil, para las etiquetas de las barras
 const corto = v => v >= 1e6 ? `$${(v / 1e6).toFixed(1).replace('.', ',')} M` : `$${Math.round(v / 1e3)} mil`;
@@ -300,6 +300,28 @@ export default async function Consignacion({ searchParams }) {
               <tr key={x.id}><td><Link href={`/consignacion/doc/rc/${x.id}`}><b>{numeroDoc('RC', x.numero)}</b></Link></td><td>{fecha(x.fecha)}</td><td>{x.codigo} · {x.nombre}</td>
                 <td className="n">{cop(x.monto)}</td><td>{MEDIOS_RC[x.medio]}</td><td>{x.origen === 'tienda' ? 'La tienda' : 'Nosotros'}</td><td>{x.movimiento_id ? '✓' : '—'}</td>
                 <td><span className={`chip ${ESTADOS_RC[x.estado][1]}`}>{ESTADOS_RC[x.estado][0]}</span></td></tr>))}</tbody></>}
+        </table></div>)}
+    </section>;
+  }
+
+  if (tab === 'cierres') {
+    const autorizaAlgo = ctx.empresasCon('consignacion_autorizar').length > 0;
+    const docs = await sql(`select k.*, c.codigo, c.nombre from consig_cierres k join consignatarios c on c.id = k.consignatario_id
+      where k.empresa_id = any($1) and ($2::uuid is null or k.consignatario_id = $2) order by k.hasta desc, k.numero desc limit 300`, [ids, sel?.id ?? null]);
+    const sinCierre = tiendas.filter(t => t.activo && !docs.some(d => d.consignatario_id === t.id && d.estado === 'cerrado'));
+    cuerpo = <section className="caja">
+      <h2>Cierres por período <small>congelan todo lo de un consignatario hasta la fecha de corte</small></h2>
+      {autorizaAlgo && <p><Link className="btn btn-link" href={`/consignacion/cerrar${sel ? `?c=${sel.id}` : ''}`}>Cerrar un período</Link></p>}
+      {filtroTiendas('cierres')}
+      {sinCierre.length > 0 && !sel && <p className="muted">Sin ningún cierre: {sinCierre.map(t => t.nombre).join(', ')}.</p>}
+      {docs.length === 0 ? <Vacio>Todavía no hay cierres.</Vacio> : (
+        <div className="tabla-cont"><table>
+          <thead><tr><th>N°</th><th>Consignatario</th><th>Período</th><th className="n">Queda en tienda</th><th className="n">Saldo al corte</th><th>Salvedad</th><th>Estado</th></tr></thead>
+          <tbody>{docs.map(x => (
+            <tr key={x.id}><td><Link href={`/consignacion/doc/cie/${x.id}`}><b>{numeroDoc('CIE', x.numero)}</b></Link></td><td>{x.codigo} · {x.nombre}</td>
+              <td>{x.desde ? fecha(x.desde) : 'inicio'} → {fecha(x.hasta)}</td><td className="n">{num(x.resumen.unidades_finales)} und.</td>
+              <td className="n">{cop(x.resumen.saldo)}</td><td className="muted">{x.salvedad ?? ''}</td>
+              <td><span className={`chip ${x.estado === 'cerrado' ? 'verde' : 'gris'}`}>{x.estado === 'cerrado' ? 'Cerrado' : 'Reabierto'}</span></td></tr>))}</tbody>
         </table></div>)}
     </section>;
   }
