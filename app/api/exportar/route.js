@@ -4,6 +4,7 @@ import { mesActual } from '@/lib/fechas';
 import { flujoPorMes, GRUPOS } from '@/lib/reportes';
 import { resumenMes } from '@/lib/resumenMes';
 import { mesVecino } from '@/lib/formato';
+import { leerFiltros, REPORTES, totales } from '@/lib/consignacionReportes';
 
 export const dynamic = 'force-dynamic';
 
@@ -125,6 +126,18 @@ const TIPOS = {
       ['Venta tienda', 'venta_bruta'], ['Comisión', 'comision'], ['Subtotal', 'subtotal'], ['IVA', 'iva'], ['Retención', 'retencion'], ['Total', 'total'],
       ['Pagado', 'pagado'], ['Saldo', 'saldo'], ['Estado', 'estado']], filas }] };
   },
+  async consig_reporte(ctx, mes, url) {
+    const ids = [...new Set(['consignacion_ver', 'consignacion', 'consignacion_autorizar'].flatMap(p => ctx.empresasCon(p)))];
+    const clave = REPORTES[url.searchParams.get('r')] ? url.searchParams.get('r') : 'mercancia';
+    const rep = REPORTES[clave];
+    if (!ids.length) return { permiso: 'consignacion', secciones: [] };
+    const f = leerFiltros(Object.fromEntries(url.searchParams), ids);
+    const filas = await rep.filas(f);
+    const t = totales(rep, filas);
+    const columnas = rep.columnas.map(([et, k]) => [et, k]);
+    return { nombre: `consignacion_${clave}_${f.desde}_${f.hasta}`, secciones: [{ titulo: rep.titulo.toUpperCase(), columnas,
+      filas: Object.keys(t).length ? [...filas, { ...t, [columnas[0][1]]: 'TOTAL' }] : filas }] };
+  },
   async cierre(ctx, mes) {
     const r = await resumenMes(ctx.empresaId, `${mes}-01`);
     const kv = [['Ventas', r.ventas], ['  Efectivo', r.ventasEfectivo], ['  Cuentas', r.ventasBanco], ['Egresos', r.egresos], ['Flujo neto', r.flujo],
@@ -148,7 +161,7 @@ export async function GET(req) {
     if (e instanceof SinPermiso) return new Response(e.message, { status: 401 });
     throw e;
   }
-  const r = await TIPOS[tipo](ctx, mes);
+  const r = await TIPOS[tipo](ctx, mes, url);
   if (r.permiso && !ctx.puede(r.permiso)) return new Response('No tienes permiso para descargar esto.', { status: 403 });
   return new Response(csv(r.secciones), {
     headers: {

@@ -185,6 +185,17 @@ details > summary { cursor: pointer; color: var(--marca); font-weight: 600; font
 /* Reportes */
 .acciones { display: flex; gap: 6px; }
 .barras-h { display: grid; gap: 8px; }
+.barras.alto { height: 220px; }
+.barras.alto .d { white-space: nowrap; }
+.dos-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.dos-col > .caja { min-width: 0; }
+.dos-col .barra-h { grid-template-columns: 1fr auto auto; row-gap: 4px; }
+.dos-col .barra-h .pista { grid-column: 1 / -1; grid-row: 2; display: block !important; height: 10px; }
+@media (max-width: 900px) { .dos-col { grid-template-columns: 1fr; } }
+.filtros-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 6px; }
+.filtros-form label { display: grid; gap: 3px; font-size: 12px; color: var(--suave); }
+.filtros-form input, .filtros-form select { min-width: 140px; }
+.filtros-resumen { margin: 0 0 10px; font-size: 12px; }
 .barra-h { display: grid; grid-template-columns: 170px 1fr 110px 44px; gap: 10px; align-items: center; font-size: 13px; }
 .barra-h .pista { height: 14px; background: var(--gris-f); border-radius: 4px; overflow: hidden; }
 .barra-h .pista > div { height: 100%; border-radius: 4px; }

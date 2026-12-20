@@ -2,17 +2,21 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { sql } from '@/lib/db';
 import { contexto } from '@/lib/sesion';
-import { cop, fecha, num } from '@/lib/formato';
+import { cop, fecha, nombreMes, num } from '@/lib/formato';
 import { cartera, empresasConsignacion, enlaceDoc, ESTADOS_DOC, ESTADOS_ENTREGA, ESTADOS_RC, estadoLiq, inventarioPorLinea, MEDIOS_RC, numeroDoc, TIPOS_DOC } from '@/lib/consignacion';
 import { hoy } from '@/lib/fechas';
+import { leerFiltros, tablero } from '@/lib/consignacionReportes';
+import FiltrosConsignacion from '@/components/ui/FiltrosConsignacion';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import Acciones from '@/components/ui/Acciones';
 import FormAccion from '@/components/formularios/FormAccion';
 import { guardarConsignatario, guardarProducto } from '@/servidor/consignacion';
 
-const PESTANAS = [['resumen', 'Resumen'], ['entregas', 'Entregas'], ['ventas', 'Ventas'], ['devoluciones', 'Devoluciones'], ['conciliaciones', 'Conciliaciones'],
+const PESTANAS = [['tablero', 'Tablero'], ['resumen', 'Inventario'], ['entregas', 'Entregas'], ['ventas', 'Ventas'], ['devoluciones', 'Devoluciones'], ['conciliaciones', 'Conciliaciones'],
   ['cartera', 'Cartera'], ['liquidaciones', 'Liquidaciones'], ['recaudos', 'Pagos'],
   ['productos', 'Productos'], ['consignatarios', 'Consignatarios'], ['movimientos', 'Movimientos']];
+// $ 1,2 M / $ 350 mil, para las etiquetas de las barras
+const corto = v => v >= 1e6 ? `$${(v / 1e6).toFixed(1).replace('.', ',')} M` : `$${Math.round(v / 1e3)} mil`;
 const DOC_TAB = { ventas: 'rv', devoluciones: 'dev', conciliaciones: 'aj' };
 const Estado = ({ e }) => <span className={`chip ${ESTADOS_ENTREGA[e][1]}`}>{ESTADOS_ENTREGA[e][0]}</span>;
 const TIPO_MOV = { entrega: 'Entrega', venta: 'Venta', devolucion: 'Devolución', ajuste: 'Ajuste', reversion: 'Reversión' };
@@ -26,7 +30,7 @@ export default async function Consignacion({ searchParams }) {
     redirect('/sin-permiso');
   }
   const { sp } = ctx;
-  const tab = PESTANAS.some(([k]) => k === sp.tab) ? sp.tab : 'resumen';
+  const tab = PESTANAS.some(([k]) => k === sp.tab) ? sp.tab : 'tablero';
   const opera = ctx.empresasCon('consignacion');
   const variasEmpresas = ids.length > 1;
   const empresaCorta = id => ctx.empresas.find(e => e.id === id)?.nombre.split(' ')[0] ?? '';
@@ -52,6 +56,72 @@ export default async function Consignacion({ searchParams }) {
     </div>);
 
   let cuerpo;
+  if (tab === 'tablero') {
+    const f = leerFiltros(sp, ids);
+    const d = await tablero(f);
+    const { periodo: p, actual: a, dinero: m, pendientes: pe } = d;
+    const maxMes = Math.max(1, ...d.porMes.map(x => x.ingreso));
+    const maxT = Math.max(1, ...d.porTienda.map(x => x.ingreso));
+    const maxP = Math.max(1, ...d.porProducto.map(x => x.unidades));
+    const margen = p.ingreso - p.costo;
+    const porRevisar = pe.ventas + pe.devoluciones + pe.conteos + pe.pagos + pe.ent_borrador + pe.ent_sin_recibir;
+    const qs = new URLSearchParams(Object.entries({ desde: f.desde, hasta: f.hasta, e: f.empresa, c: f.c }).filter(([, v]) => v)).toString();
+    cuerpo = <>
+      <section className="caja">
+        <FiltrosConsignacion f={f} ocultos={{ tab: 'tablero' }} empresas={variasEmpresas ? ctx.empresas.filter(e => ids.includes(e.id)) : []} tiendas={tiendas} />
+        <p className="no-imprimir"><Link className="btn-sec btn-link" href={`/consignacion/reportes?${qs}`}>📊 Ver los 10 reportes</Link></p>
+      </section>
+      <section className="kpis">
+        <div className="kpi"><div className="et">Entregado en el período</div><div className="va">{num(p.und_entregadas)} und.</div><div className="de">{cop(p.valor_entregado)} a precio pactado · {num(p.und_devueltas)} und. devueltas</div></div>
+        <div className="kpi"><div className="et">Vendido (aprobado)</div><div className="va">{num(p.und_vendidas)} und.</div><div className="de">{cop(p.venta_bruta)} vendieron las tiendas</div></div>
+        <div className="kpi"><div className="et">Nos corresponde</div><div className="va">{cop(p.ingreso)}</div>
+          <div className="de">margen {cop(margen)}{p.ingreso ? ` · ${Math.round(margen / p.ingreso * 100)} %` : ''} sobre el costo</div></div>
+        <div className="kpi"><div className="et">Pagos recibidos</div><div className="va pos">{cop(p.recaudado)}</div><div className="de">verificados en el período</div></div>
+      </section>
+      <section className="kpis">
+        <div className="kpi"><div className="et">Por vender hoy</div><div className="va">{num(a.und)} und.</div><div className="de">{cop(a.valor_pactado)} pactado · en {a.tiendas} de {m.activos} consignatarios activos</div></div>
+        <div className="kpi"><div className="et">Por liquidar</div><div className="va">{cop(m.por_liquidar)}</div><div className="de">ventas aprobadas sin liquidar</div></div>
+        <div className="kpi"><div className="et">Cartera por cobrar</div><div className="va">{cop(m.cartera)}</div>
+          <div className={`de ${m.vencido > 0 ? 'neg' : ''}`}>{m.liq_pendientes} liquidaci{m.liq_pendientes === 1 ? 'ón' : 'ones'} · {cop(m.vencido)} vencido</div></div>
+        <div className="kpi"><div className="et">Por revisar</div><div className={`va ${porRevisar ? 'neg' : ''}`}>{porRevisar}</div>
+          <div className="de">{pe.ventas} ventas · {pe.devoluciones} devol. · {pe.conteos} conteos · {pe.ent_borrador + pe.ent_sin_recibir} entregas · {pe.pagos} pagos{m.por_verificar > 0 ? ` (${cop(m.por_verificar)})` : ''}</div></div>
+      </section>
+      <section className="caja">
+        <h2>Ventas por mes <small>lo que nos corresponde de las ventas aprobadas</small></h2>
+        {d.porMes.every(x => !x.ingreso) ? <Vacio>Sin ventas aprobadas en el período.</Vacio> : (
+          <div className="barras alto">
+            {d.porMes.map(x => (
+              <div className="col" key={x.mes} title={`${nombreMes(x.mes)}: ${cop(x.ingreso)} · ${x.unidades} und. · tiendas vendieron ${cop(x.bruta)}`}>
+                <span className="d">{x.ingreso ? corto(x.ingreso) : ''}</span>
+                <div className={`b ${x.ingreso ? '' : 'cero'}`} style={{ height: `${(x.ingreso / maxMes) * 80}%` }} />
+                <span className="d">{nombreMes(x.mes).slice(0, 3)} {x.mes.slice(2, 4)}</span>
+              </div>))}
+          </div>)}
+      </section>
+      <div className="dos-col">
+        <section className="caja">
+          <h2>Por consignatario</h2>
+          {d.porTienda.length === 0 ? <Vacio>Sin ventas en el período.</Vacio> : (
+            <div className="barras-h">{d.porTienda.map(x => (
+              <div key={x.id} className="barra-h">
+                <span className="et">{x.codigo} · {x.nombre}</span>
+                <div className="pista"><div style={{ width: `${(x.ingreso / maxT) * 100}%`, background: 'var(--marca-2)' }} /></div>
+                <span className="n">{cop(x.ingreso)}</span><span className="muted n">{x.unidades} und.</span>
+              </div>))}</div>)}
+        </section>
+        <section className="caja">
+          <h2>Productos más vendidos</h2>
+          {d.porProducto.length === 0 ? <Vacio>Sin ventas en el período.</Vacio> : (
+            <div className="barras-h">{d.porProducto.map(x => (
+              <div key={x.codigo} className="barra-h">
+                <span className="et">{x.descripcion}</span>
+                <div className="pista"><div style={{ width: `${(x.unidades / maxP) * 100}%`, background: 'var(--marca)' }} /></div>
+                <span className="n">{x.unidades} und.</span><span className="muted n">{cop(x.ingreso)}</span>
+              </div>))}</div>)}
+        </section>
+      </div>
+    </>;
+  }
   if (tab === 'resumen') {
     const tot = k => tiendas.reduce((s, t) => s + Number(t[k]), 0);
     const lineas = sel ? (await inventarioPorLinea(sel.id)).filter(l => l.disponible > 0) : [];
