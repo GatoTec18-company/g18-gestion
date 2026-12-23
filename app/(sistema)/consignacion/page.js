@@ -113,7 +113,7 @@ export default async function Consignacion({ searchParams }) {
           <h2>Productos más vendidos</h2>
           {d.porProducto.length === 0 ? <Vacio>Sin ventas en el período.</Vacio> : (
             <div className="barras-h">{d.porProducto.map(x => (
-              <div key={x.codigo} className="barra-h">
+              <div key={`${x.codigo} ${x.descripcion}`} className="barra-h">
                 <span className="et">{x.descripcion}</span>
                 <div className="pista"><div style={{ width: `${(x.unidades / maxP) * 100}%`, background: 'var(--marca)' }} /></div>
                 <span className="n">{x.unidades} und.</span><span className="muted n">{cop(x.ingreso)}</span>
@@ -331,7 +331,7 @@ export default async function Consignacion({ searchParams }) {
       from productos p where p.empresa_id = any($1) order by p.activo desc, p.descripcion`, [ids]);
     cuerpo = <>
       <section className="caja">
-        <h2>Catálogo de productos <small>lo que se puede entregar en consignación</small></h2>
+        <h2>Catálogo de productos <small>{variasEmpresas ? 'sirven para cualquier tienda, sin importar en qué empresa se crearon' : 'lo que se puede entregar en consignación'}</small></h2>
         {productos.length === 0 ? <Vacio>Todavía no hay productos.</Vacio> : (
           <div className="tabla-cont"><table className="tabla">
             <thead><tr><th>Código</th><th>Descripción</th>{variasEmpresas && <th>Empresa</th>}<th className="n">Costo</th><th className="n">Precio de venta</th>
