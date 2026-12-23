@@ -23,17 +23,17 @@ export default async function Horas({ searchParams }) {
            coalesce((select sum(horas) from registro_horas r where r.persona_id = p.id and date_trunc('month', r.fecha) = $1::date), 0) horas_mes,
            coalesce((select sum(horas * valor_hora) from registro_horas r where r.persona_id = p.id and date_trunc('month', r.fecha) = $1::date), 0) valor_mes,
            coalesce((select sum(horas * valor_hora) from registro_horas r where r.persona_id = p.id), 0) ganado,
-           coalesce((select sum(monto) from movimientos m where m.persona_horas_id = p.id and m.tipo = 'egreso'), 0)
+           coalesce((select sum(monto) from movimientos m where m.persona_horas_id = p.id and m.tipo = 'egreso' and m.nomina_tipo is distinct from 'extra'), 0)
              + coalesce((select sum(monto) from pagos_horas_fuera x where x.persona_id = p.id), 0) pagado,
-           coalesce((select sum(monto) from movimientos m where m.persona_horas_id = p.id and m.tipo = 'egreso' and date_trunc('month', m.fecha) = $1::date), 0)
+           coalesce((select sum(monto) from movimientos m where m.persona_horas_id = p.id and m.tipo = 'egreso' and m.nomina_tipo is distinct from 'extra' and date_trunc('month', m.fecha) = $1::date), 0)
              + coalesce((select sum(monto) from pagos_horas_fuera x where x.persona_id = p.id and date_trunc('month', x.fecha) = $1::date), 0) pagado_mes
-         from personal_horas p order by p.activo desc, p.nombre`, [mesInicio]),
+         from personal_horas p where p.forma_pago = 'horas' order by p.activo desc, p.nombre`, [mesInicio]),
     sql(`select r.*, p.nombre from registro_horas r join personal_horas p on p.id = r.persona_id
          where date_trunc('month', r.fecha) = $1::date and ($2::uuid is null or r.persona_id = $2) order by r.fecha desc, r.entrada desc nulls last, r.creado_en desc`,
       [mesInicio, /^[0-9a-f-]{36}$/.test(sp.persona ?? '') ? sp.persona : null]),
     sql(`select m.id, m.fecha, m.monto, m.concepto, p.nombre, split_part(e.nombre, ' ', 1) empresa from movimientos m
          join personal_horas p on p.id = m.persona_horas_id join empresas e on e.id = m.empresa_id
-         where m.tipo = 'egreso' order by m.fecha desc, m.creado_en desc limit 20`),
+         where m.tipo = 'egreso' and m.nomina_tipo is distinct from 'extra' and p.forma_pago = 'horas' order by m.fecha desc, m.creado_en desc limit 20`),
     ctx.puede('libro') ? sql(`select id, nombre from cuentas where empresa_id = $1 and activa order by (tipo = 'efectivo') desc, nombre`, [empresa.id]) : [],
     ctx.puede('libro') ? sql(`select id, codigo, nombre from bolsillos where empresa_id = $1 order by orden`, [empresa.id]) : [],
     ctx.puede('libro') ? sql(`select id, nombre, tipo from categorias_gasto where empresa_id = $1 and activa order by (tipo = 'nomina') desc, nombre`, [empresa.id]) : [],

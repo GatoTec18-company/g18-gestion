@@ -6,6 +6,8 @@ import { requerir } from '@/lib/sesion';
 import { cop, fecha } from '@/lib/formato';
 import { Encabezado } from '@/components/ui/Comunes';
 import CampoPagoCredito from '@/components/formularios/CampoPagoCredito';
+import CampoCategoria from '@/components/formularios/CampoCategoria';
+import { personasNomina } from '@/lib/nomina';
 import FormAccion from '@/components/formularios/FormAccion';
 import { anularMovimiento, editarMovimiento } from '@/servidor/libro';
 
@@ -17,10 +19,10 @@ export default async function EditarMovimiento({ params, searchParams }) {
   const m = await uno(`select m.*, (select 1 from cierres_mes c where c.empresa_id = m.empresa_id and c.mes = date_trunc('month', m.fecha)::date) cerrado
                        from movimientos m where m.id = $1 and m.empresa_id = $2`, [id, e]);
   if (!m) notFound();
-  const [cuentas, bolsillos, categorias, proveedores, gastosFijos, creditos, adjuntos, historial] = await Promise.all([
+  const [cuentas, bolsillos, categorias, proveedores, gastosFijos, creditos, adjuntos, historial, personas] = await Promise.all([
     sql(`select id, nombre from cuentas where empresa_id = $1 and (activa or id = $2) order by tipo, nombre`, [e, m.cuenta_id]),
     sql('select id, codigo, nombre from bolsillos where empresa_id = $1 order by orden', [e]),
-    sql('select id, nombre from categorias_gasto where empresa_id = $1 and (activa or id = $2) order by nombre', [e, m.categoria_id]),
+    sql('select id, nombre, tipo from categorias_gasto where empresa_id = $1 and (activa or id = $2) order by nombre', [e, m.categoria_id]),
     sql(`select t.id, t.nombre || case when t.empresa_id <> $1 then ' (de ' || split_part(x.nombre, ' ', 1) || ')' else '' end nombre
          from terceros t join empresas x on x.id = t.empresa_id
          where t.empresa_id = any($2) and t.es_proveedor and not t.proveedor_archivado order by t.empresa_id <> $1, t.nombre`, [e, ctx.empresas.map(x => x.id)]),
@@ -32,6 +34,7 @@ export default async function EditarMovimiento({ params, searchParams }) {
     sql(`select a.accion, a.fecha, coalesce(mi.nombre, 'sistema') quien from auditoria a
          left join lateral (select nombre from miembros where user_id = a.usuario limit 1) mi on true
          where a.tabla = 'movimientos' and a.registro_id = $1 order by a.fecha`, [id]),
+    personasNomina(m.persona_horas_id),
   ]);
   const volver = `/libro?mes=${String(m.fecha).slice(0, 7)}`;
   const egreso = m.tipo === 'egreso';
@@ -64,8 +67,7 @@ export default async function EditarMovimiento({ params, searchParams }) {
                 {!egreso && <option value="">Repartir 75/10/10/5</option>}
                 {bolsillos.map(b => <option key={b.id} value={b.id}>{b.codigo} · {b.nombre}</option>)}</select></label>
               {egreso && <>
-                <label>Categoría<select name="categoria_id" defaultValue={m.categoria_id ?? ''} required>
-                  <option value="" disabled>Elegir…</option>{categorias.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+                <CampoCategoria categorias={categorias} personas={personas} inicial={m.categoria_id ?? ''} persona={m.persona_horas_id ?? ''} tipo={m.nomina_tipo ?? (m.persona_horas_id ? 'pago' : '')} />
                 <label>Proveedor<select name="tercero_id" defaultValue={m.tercero_id ?? ''}>
                   <option value="">—</option>{proveedores.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>
                 <label>Gasto fijo<select name="gasto_fijo_id" defaultValue={m.gasto_fijo_id ?? ''}>

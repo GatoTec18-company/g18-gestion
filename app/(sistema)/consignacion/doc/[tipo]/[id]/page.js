@@ -2,11 +2,11 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { contexto } from '@/lib/sesion';
 import { cop, fecha, fechaHora } from '@/lib/formato';
-import { documento, empresasConsignacion, ESTADO_FISICO, ESTADOS_DOC, puedeVerDoc } from '@/lib/consignacion';
+import { documento, empresasConsignacion, esEmpleadoDelDoc, ESTADO_FISICO, ESTADOS_DOC, puedeVerDoc } from '@/lib/consignacion';
 import Acciones from '@/components/ui/Acciones';
 import Comprobantes from '@/components/ui/Comprobantes';
 import FormAccion from '@/components/formularios/FormAccion';
-import { anularConciliacion, anularDevolucion, anularVenta, aprobarVenta, autorizarConciliacion, rechazarVenta, recibirDevolucion, tiendaRetirarVenta } from '@/servidor/consignacion';
+import { anularConciliacion, anularDevolucion, anularVenta, aprobarVenta, autorizarConciliacion, empleadoRetirarVenta, rechazarVenta, recibirDevolucion, tiendaRetirarVenta } from '@/servidor/consignacion';
 
 const uuid = v => /^[0-9a-f-]{36}$/i.test(v ?? '');
 const PESTANA = { rv: 'ventas', dev: 'devoluciones', aj: 'conciliaciones' };
@@ -22,6 +22,7 @@ export default async function Documento({ params, searchParams }) {
   const deLaEmpresa = empresasConsignacion(ctx).includes(d.empresa_id);
   const opera = ctx.empresasCon('consignacion').includes(d.empresa_id);
   const autoriza = ctx.empresasCon('consignacion_autorizar').includes(d.empresa_id);
+  const esEmpleado = !deLaEmpresa && d.tienda_usuario !== ctx.usuario.id && esEmpleadoDelDoc(ctx, d);   // empleado de la tienda: solo sus reportes
   const esTienda = !deLaEmpresa;
   const [estado, tono] = ESTADOS_DOC[tipo][d.estado];
   const N = d.nombres;
@@ -49,7 +50,7 @@ export default async function Documento({ params, searchParams }) {
       acciones.push(<FormAccion key="re" action={rechazarVenta} boton="Rechazar" limpiar={false}>{id1}{motivo('Motivo del rechazo')}</FormAccion>);
     }
     if (d.estado === 'aprobado' && autoriza) acciones.push(<FormAccion key="an" action={anularVenta} boton="Anular venta" limpiar={false} confirmar={`¿Anular ${d.doc}? Las unidades vuelven al inventario de la tienda.`}>{id1}{motivo()}</FormAccion>);
-    if (d.estado === 'reportado' && esTienda) acciones.push(<FormAccion key="rt" action={tiendaRetirarVenta} boton="Retirar este reporte" limpiar={false} confirmar="¿Retirar el reporte? Las unidades vuelven a quedar libres.">{id1}</FormAccion>);
+    if (d.estado === 'reportado' && esTienda) acciones.push(<FormAccion key="rt" action={esEmpleado ? empleadoRetirarVenta : tiendaRetirarVenta} boton="Retirar este reporte" limpiar={false} confirmar="¿Retirar el reporte? Las unidades vuelven a quedar libres.">{id1}</FormAccion>);
   }
   if (tipo === 'dev') {
     if (d.estado === 'registrada' && opera) acciones.push(<FormAccion key="rc" action={recibirDevolucion} boton="✓ La recibimos" limpiar={false} confirmar={`¿Recibieron ${und} und.? Salen del inventario de la tienda.`}>{id1}
@@ -65,7 +66,7 @@ export default async function Documento({ params, searchParams }) {
   return (
     <>
       <div className="no-imprimir" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16, alignItems: 'center' }}>
-        <Link href={deLaEmpresa ? `/consignacion?tab=${PESTANA[tipo]}` : '/mi-consignacion'} className="btn-sec btn-link">← Volver</Link>
+        <Link href={deLaEmpresa ? `/consignacion?tab=${PESTANA[tipo]}` : esEmpleado ? '/mi-tienda' : '/mi-consignacion'} className="btn-sec btn-link">← Volver</Link>
         <span className={`chip ${tono}`}>{estado}</span>
         <Acciones />
       </div>
@@ -73,7 +74,7 @@ export default async function Documento({ params, searchParams }) {
         dev: d.estado === 'recibida' ? `Devolución ${d.doc} registrada y recibida.` : `Devolución ${d.doc} registrada: sale del inventario de la tienda cuando la recibamos.`,
         aj: `Conteo ${d.doc} guardado.` }[tipo]}</p>}
       {d.estado === 'rechazado' && <p className="aviso error">Rechazado: {d.motivo_rechazo}</p>}
-      {tipo === 'rv' && [...new Set(d.lineas.map(l => l.liquidacion_id).filter(Boolean))].map(l => (
+      {tipo === 'rv' && !esEmpleado && [...new Set(d.lineas.map(l => l.liquidacion_id).filter(Boolean))].map(l => (
         <p key={l} className="aviso no-imprimir">Esta venta ya está liquidada: <Link href={`/consignacion/doc/liq/${l}`}>ver la liquidación</Link>.</p>))}
       {d.ventaCobro && <p className="aviso">Los faltantes que se cobran quedaron en el reporte de venta <Link href={`/consignacion/doc/rv/${d.ventaCobro.id}`}>{d.ventaCobro.doc}</Link>.</p>}
 
@@ -92,7 +93,7 @@ export default async function Documento({ params, searchParams }) {
         </dl>
 
         {tipo === 'rv' && <table>
-          <thead><tr><th>Producto</th><th className="n">Cant.</th><th className="n">Precio venta</th><th className="n">Desc.</th><th className="n">Imp.</th><th className="n">Total venta</th><th className="n">Precio pactado</th><th className="n">Nos debe</th></tr></thead>
+          <thead><tr><th>Producto</th><th className="n">Cant.</th><th className="n">Precio venta</th><th className="n">Desc.</th><th className="n">Imp.</th><th className="n">Total venta</th><th className="n">Precio pactado</th><th className="n">{esEmpleado ? 'Costo' : 'Nos debe'}</th></tr></thead>
           <tbody>{d.lineas.map(l => (
             <tr key={l.id}><td>{l.codigo} · {l.descripcion} <span className="muted">({l.entrega})</span>{l.seriales && <div className="muted">Seriales: {l.seriales.join(', ')}</div>}</td>
               <td className="n">{l.cantidad}</td><td className="n">{cop(l.precio_venta)}</td><td className="n">{l.descuento ? cop(l.descuento) : '—'}</td><td className="n">{l.impuesto ? cop(l.impuesto) : '—'}</td>

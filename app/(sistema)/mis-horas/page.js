@@ -1,3 +1,4 @@
+import { redirect } from 'next/navigation';
 import { sql } from '@/lib/db';
 import { contexto } from '@/lib/sesion';
 import { cop } from '@/lib/formato';
@@ -8,7 +9,8 @@ import HojaHoras, { horasTxt } from '@/components/ui/HojaHoras';
 // Lo que ve la persona que se paga por horas: cuánto le debe la empresa, sus días y sus pagos. Solo lectura.
 export default async function MisHoras({ searchParams }) {
   const ctx = await contexto(searchParams);
-  const [p] = await sql('select id, nombre, valor_hora from personal_horas where usuario_id = $1', [ctx.usuario.id]);
+  const [p] = await sql('select id, nombre, valor_hora, forma_pago from personal_horas where usuario_id = $1', [ctx.usuario.id]);
+  if (p && p.forma_pago !== 'horas') redirect('/mi-sueldo');
   if (!p) return (<>
     <Encabezado titulo="Mis horas" />
     <section className="caja"><p>Tu usuario no está ligado a nadie del personal por horas. Pídele al administrador que te lo habilite en Horas trabajadas.</p></section>

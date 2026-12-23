@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'react';
 import { crearMovimiento } from '@/servidor/libro';
 import useEnvio from './useEnvio';
+import CampoCategoria from './CampoCategoria';
 import { comprimirCampo } from '@/lib/comprimir';
 import CampoPagoCredito from './CampoPagoCredito';
 
@@ -9,7 +10,7 @@ const prepararFoto = fd => comprimirCampo(fd, 'comprobante');
 
 // Egreso de un medio fijo, como en la hoja: "pagos en efectivo" o "pagos desde cuentas".
 // Si el medio tiene varias cuentas (Bancos, Nequi, Daviplata) se elige cuál.
-export default function FormEgreso({ hoy, cuentas, bolsillos, categorias, proveedores, gastosFijos, creditos = [] }) {
+export default function FormEgreso({ hoy, cuentas, bolsillos, categorias, proveedores, gastosFijos, creditos = [], personas = [] }) {
   const { estado, enviando, onSubmit } = useEnvio(crearMovimiento, null, prepararFoto);
   const ref = useRef(null);
   useEffect(() => { if (estado?.ok) ref.current?.reset(); }, [estado]);
@@ -27,9 +28,7 @@ export default function FormEgreso({ hoy, cuentas, bolsillos, categorias, provee
         <label>Bolsillo<select name="bolsillo_id" defaultValue="" required>
           <option value="" disabled>Elegir…</option>
           {bolsillos.map(b => <option key={b.id} value={b.id}>{b.codigo} · {b.nombre}</option>)}</select></label>
-        <label>Categoría<select name="categoria_id" defaultValue="" required>
-          <option value="" disabled>Elegir…</option>
-          {categorias.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+        <CampoCategoria categorias={categorias} personas={personas} />
         <details className="ancho mas-datos"><summary>Proveedor, gasto fijo o crédito (opcional)</summary>
           <div className="formulario">
             <label>Proveedor<select name="tercero_id" defaultValue="">

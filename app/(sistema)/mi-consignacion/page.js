@@ -22,15 +22,15 @@ export default async function MiConsignacion({ searchParams }) {
            (select sum(cantidad)::int from consig_entrega_lineas l where l.entrega_id = e.id) unidades,
            (select sum(cantidad * precio_pactado) from consig_entrega_lineas l where l.entrega_id = e.id) total
          from consig_entregas e where e.consignatario_id = $1 and e.estado <> 'borrador' order by e.fecha desc, e.numero desc`, [t.id]),
-    sql(`select 'rv' tipo, v.id, v.numero, v.fecha, v.estado, v.motivo_rechazo nota, (select sum(cantidad)::int from consig_venta_lineas x where x.venta_id = v.id) unidades,
+    sql(`select 'rv' tipo, case when v.reportado_por is distinct from $2 and v.origen = 'tienda' then (select nombre from miembros where user_id = v.reportado_por limit 1) end quien, v.id, v.numero, v.fecha, v.estado, v.motivo_rechazo nota, (select sum(cantidad)::int from consig_venta_lineas x where x.venta_id = v.id) unidades,
            (select sum(cantidad * precio_pactado) from consig_venta_lineas x where x.venta_id = v.id) valor from consig_ventas v where v.consignatario_id = $1
-         union all select 'dev', d.id, d.numero, d.fecha, d.estado, d.motivo, (select sum(cantidad)::int from consig_devolucion_lineas x where x.devolucion_id = d.id), null
+         union all select 'dev', null, d.id, d.numero, d.fecha, d.estado, d.motivo, (select sum(cantidad)::int from consig_devolucion_lineas x where x.devolucion_id = d.id), null
            from consig_devoluciones d where d.consignatario_id = $1
-         union all select 'rc', r.id, r.numero, r.fecha, r.estado, r.motivo_rechazo, null, r.monto from consig_recaudos r where r.consignatario_id = $1
-         union all select 'aj', a.id, a.numero, a.fecha, a.estado, null, (select count(*)::int from consig_conciliacion_lineas x where x.conciliacion_id = a.id and x.diferencia <> 0), null
+         union all select 'rc', null, r.id, r.numero, r.fecha, r.estado, r.motivo_rechazo, null, r.monto from consig_recaudos r where r.consignatario_id = $1
+         union all select 'aj', null, a.id, a.numero, a.fecha, a.estado, null, (select count(*)::int from consig_conciliacion_lineas x where x.conciliacion_id = a.id and x.diferencia <> 0), null
            from consig_conciliaciones a where a.consignatario_id = $1 and a.estado <> 'abierta'
-         union all select 'cie', k.id, k.numero, k.hasta, k.estado, k.salvedad, null, null from consig_cierres k where k.consignatario_id = $1
-         order by fecha desc, numero desc limit 200`, [t.id]),
+         union all select 'cie', null, k.id, k.numero, k.hasta, k.estado, k.salvedad, null, null from consig_cierres k where k.consignatario_id = $1
+         order by fecha desc, numero desc limit 200`, [t.id, ctx.usuario.id]),
     cartera([t.empresa_id], t.id),
     sql(`select * from v_consig_liquidaciones where consignatario_id = $1 and estado = 'emitida' order by fecha desc, numero desc limit 50`, [t.id]),
   ]);
@@ -113,7 +113,7 @@ export default async function MiConsignacion({ searchParams }) {
           <div className="tabla-cont"><table>
             <thead><tr><th>N°</th><th>Tipo</th><th>Fecha</th><th className="n">Unidades</th><th className="n">Valor pactado</th><th>Estado</th><th>Nota</th></tr></thead>
             <tbody>{docs.map(x => (
-              <tr key={x.id}><td><Link prefetch={false} href={`/consignacion/doc/${x.tipo}/${x.id}`}>{numeroDoc(PRE[x.tipo], x.numero)}</Link></td><td>{NOMBRE[x.tipo]}</td><td>{fecha(x.fecha)}</td>
+              <tr key={x.id}><td><Link prefetch={false} href={`/consignacion/doc/${x.tipo}/${x.id}`}>{numeroDoc(PRE[x.tipo], x.numero)}</Link></td><td>{NOMBRE[x.tipo]}{x.quien && <div className="muted">por {x.quien}</div>}</td><td>{fecha(x.fecha)}</td>
                 <td className="n">{x.tipo === 'rc' || x.tipo === 'cie' ? '—' : `${x.unidades ?? 0}${x.tipo === 'aj' ? ' dif.' : ''}`}</td><td className="n">{x.valor ? cop(x.valor) : '—'}</td>
                 <td><span className={`chip ${ESTADOS[x.tipo][x.estado][1]}`}>{ESTADOS[x.tipo][x.estado][0]}</span></td>
                 <td className="muted">{x.estado === 'rechazado' ? `Rechazado: ${x.nota}` : x.tipo === 'dev' || x.tipo === 'cie' ? x.nota ?? '' : ''}</td></tr>))}</tbody>

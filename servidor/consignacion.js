@@ -4,6 +4,7 @@ import { fechaValida, monto, texto } from '@/lib/entrada';
 import { hoy } from '@/lib/fechas';
 import { guardarComprobante } from '@/lib/comprobantes';
 import { calcularLiquidacion, numeroDoc, revisarCierre, TIPOS_DOC, ventasPorLiquidar } from '@/lib/consignacion';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { accion, Aviso, empresaElegida, exigir } from './comun';
 
@@ -119,6 +120,8 @@ export const guardarConsignatario = accion('consignacion', async (ctx, fd) => {
         exigir((await q('select 1 from miembros where user_id = $1 and activo', [usuario])).length, 'Usuario no encontrado.');
         const [ya] = await q('select nombre from consignatarios where usuario_id = $1 and id <> $2', [usuario, c.id]);
         exigir(!ya, `Ese usuario ya está ligado a ${ya?.nombre}.`);
+        const [emp] = await q('select 1 from consig_empleados where usuario_id = $1 and activo', [usuario]);
+        exigir(!emp, 'Ese usuario es empleado de una tienda: quítalo de empleados antes de darle el portal completo.');
       }
       await q('update consignatarios set usuario_id = $2 where id = $1', [c.id, usuario]);
     }
@@ -127,6 +130,45 @@ export const guardarConsignatario = accion('consignacion', async (ctx, fd) => {
     throw e;
   });
   return { ok: true, mensaje: msg };
+});
+
+// Empleados de la tienda: entran con su usuario, ven la mercancía y reportan ventas (no la cuenta de la tienda)
+async function tiendaConfig(q, ctx, id) {
+  const c = await registro(q, ctx, 'consignatarios', id, 'consignacion', 'Consignatario');
+  exigir(ctx.empresasCon('configuracion').includes(c.empresa_id), 'Dar acceso a la app lo hace alguien con permiso de Configuración.');
+  return c;
+}
+const volverEmpleados = msg => {
+  revalidatePath('/', 'layout');
+  revalidateTag('alertas');
+  redirect(`/consignacion?tab=consignatarios&emp=${msg}&t=${Date.now()}`);
+};
+
+export const agregarEmpleadoTienda = accion('consignacion', async (ctx, fd) => {
+  const usuario = texto(fd.get('usuario_id'));
+  exigir(uuid(usuario), 'Elige el usuario del empleado.');
+  await transaccion(async q => {
+    const c = await tiendaConfig(q, ctx, texto(fd.get('consignatario_id')));
+    exigir((await q('select 1 from miembros where user_id = $1 and activo', [usuario])).length, 'Usuario no encontrado.');
+    const [dueno] = await q('select nombre from consignatarios where usuario_id = $1', [usuario]);
+    exigir(!dueno, `Ese usuario ya tiene el portal completo de ${dueno?.nombre}.`);
+    const [ya] = await q('select c.nombre from consig_empleados x join consignatarios c on c.id = x.consignatario_id where x.usuario_id = $1 and x.activo', [usuario]);
+    exigir(!ya, `Ese usuario ya es empleado de ${ya?.nombre}.`);
+    await q(`insert into consig_empleados (consignatario_id, usuario_id) values ($1, $2)
+             on conflict (usuario_id) do update set consignatario_id = excluded.consignatario_id, activo = true`, [c.id, usuario]);
+  }, ctx.usuario.id);
+  volverEmpleados('agregado');
+});
+
+export const quitarEmpleadoTienda = accion('consignacion', async (ctx, fd) => {
+  await transaccion(async q => {
+    exigir(uuid(fd.get('id')), 'Empleado no válido.');
+    const [x] = await q('select * from consig_empleados where id = $1 for update', [fd.get('id')]);
+    exigir(x, 'Empleado no encontrado.');
+    await tiendaConfig(q, ctx, x.consignatario_id);
+    await q('update consig_empleados set activo = false where id = $1', [x.id]);
+  }, ctx.usuario.id);
+  volverEmpleados('quitado');
 });
 
 // ───────── Entregas (ENT) ─────────
@@ -351,6 +393,13 @@ async function miTienda(q, ctx) {
   return c;
 }
 
+// La tienda donde trabaja el usuario (empleado de la tienda)
+async function tiendaEmpleado(q, ctx) {
+  const [c] = await q('select c.* from consig_empleados x join consignatarios c on c.id = x.consignatario_id where x.usuario_id = $1 and x.activo and c.activo', [ctx.usuario.id]);
+  exigir(c, 'Tu usuario no está ligado a ninguna tienda.');
+  return c;
+}
+
 // ───────── Ventas ─────────
 
 async function crearVenta(q, ctx, c, fd, origen) {
@@ -375,6 +424,12 @@ async function aprobar(q, ctx, v) {
 export const tiendaReportarVenta = accion(null, async (ctx, fd) => {
   let r;
   await transaccion(async q => { const c = await miTienda(q, ctx); r = await crearVenta(q, ctx, c, fd, 'tienda'); }, ctx.usuario.id);
+  redirect(`/consignacion/doc/rv/${r.v.id}?nuevo=1`);
+});
+
+export const empleadoReportarVenta = accion(null, async (ctx, fd) => {
+  let r;
+  await transaccion(async q => { const c = await tiendaEmpleado(q, ctx); r = await crearVenta(q, ctx, c, fd, 'tienda'); }, ctx.usuario.id);
   redirect(`/consignacion/doc/rv/${r.v.id}?nuevo=1`);
 });
 
@@ -436,6 +491,18 @@ export const tiendaRetirarVenta = accion(null, async (ctx, fd) => {
     const [v] = await q(`select * from consig_ventas where id = $1 and consignatario_id = $2 for update`, [texto(fd.get('id')), c.id]);
     exigir(v && v.estado === 'reportado', 'Ese reporte ya se revisó: no se puede retirar.');
     await q(`update consig_ventas set estado = 'anulado', anulado_por = $2, anulado_en = now(), motivo_anulacion = 'Retirado por la tienda' where id = $1`, [v.id, ctx.usuario.id]);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: 'Reporte retirado.' };
+});
+
+// El empleado retira un reporte suyo que todavía no se ha revisado
+export const empleadoRetirarVenta = accion(null, async (ctx, fd) => {
+  await transaccion(async q => {
+    const c = await tiendaEmpleado(q, ctx);
+    exigir(uuid(fd.get('id')), 'Reporte no válido.');
+    const [v] = await q(`select * from consig_ventas where id = $1 and consignatario_id = $2 and reportado_por = $3 for update`, [fd.get('id'), c.id, ctx.usuario.id]);
+    exigir(v && v.estado === 'reportado', 'Ese reporte ya se revisó: no se puede retirar.');
+    await q(`update consig_ventas set estado = 'anulado', anulado_por = $2, anulado_en = now(), motivo_anulacion = 'Retirado por quien lo reportó' where id = $1`, [v.id, ctx.usuario.id]);
   }, ctx.usuario.id);
   return { ok: true, mensaje: 'Reporte retirado.' };
 });
