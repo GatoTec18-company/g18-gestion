@@ -10,7 +10,7 @@ import FiltrosConsignacion from '@/components/ui/FiltrosConsignacion';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import Acciones from '@/components/ui/Acciones';
 import FormAccion from '@/components/formularios/FormAccion';
-import { guardarConsignatario, guardarProducto } from '@/servidor/consignacion';
+import { agregarEmpleadoTienda, guardarConsignatario, quitarEmpleadoTienda, guardarProducto } from '@/servidor/consignacion';
 
 const PESTANAS = [['tablero', 'Tablero'], ['resumen', 'Inventario'], ['entregas', 'Entregas'], ['ventas', 'Ventas'], ['devoluciones', 'Devoluciones'], ['conciliaciones', 'Conciliaciones'],
   ['cartera', 'Cartera'], ['liquidaciones', 'Liquidaciones'], ['recaudos', 'Pagos'], ['cierres', 'Cierres'],
@@ -372,6 +372,9 @@ export default async function Consignacion({ searchParams }) {
 
   if (tab === 'consignatarios') {
     const usuarios = ctx.puede('configuracion') ? await sql(`select distinct on (u.id) u.id, m.nombre from usuarios u join miembros m on m.user_id = u.id and m.activo order by u.id, m.nombre`) : [];
+    const empleados = await sql(`select x.id, x.consignatario_id, x.usuario_id, coalesce(m.nombre, u.email) nombre from consig_empleados x join usuarios u on u.id = x.usuario_id
+      left join lateral (select nombre from miembros where user_id = x.usuario_id limit 1) m on true where x.activo and x.consignatario_id = any($1) order by 4`, [tiendas.map(t => t.id)]);
+    const ocupados = new Set([...empleados.map(x => x.usuario_id), ...tiendas.map(t => t.usuario_id)]);
     const campos = (t = {}) => <>
       <label>Código<input name="codigo" defaultValue={t.codigo ?? ''} maxLength={20} placeholder="Vacío = automático" /></label>
       <label className="ancho">Razón social / nombre<input name="nombre" defaultValue={t.nombre ?? ''} required maxLength={120} /></label>
@@ -392,6 +395,7 @@ export default async function Consignacion({ searchParams }) {
         <option value="">Sin acceso a la app</option>{usuarios.map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}</select></label>}
     </>;
     cuerpo = <>
+      {sp.emp && <p className="aviso ok">{sp.emp === 'quitado' ? 'Empleado quitado: ya no ve la tienda.' : 'Empleado agregado: al entrar a la app ve “Mi tienda”.'}</p>}
       <section className="caja">
         <h2>Consignatarios <small>tiendas que reciben nuestra mercancía</small></h2>
         {tiendas.length === 0 ? <Vacio>Todavía no hay consignatarios.</Vacio> : tiendas.map(t => (
@@ -405,6 +409,18 @@ export default async function Consignacion({ searchParams }) {
                 <input type="hidden" name="id" value={t.id} />{campos(t)}
                 <label className="mini"><input type="checkbox" name="activo" defaultChecked={t.activo} style={{ width: 'auto' }} /> Activo</label>
               </FormAccion>) : <p className="muted">{t.condiciones ?? 'Sin condiciones anotadas.'}</p>}
+            {opera.includes(t.empresa_id) && ctx.empresasCon('configuracion').includes(t.empresa_id) && <>
+              <h3 className="subt">Empleados de la tienda</h3>
+              {empleados.filter(x => x.consignatario_id === t.id).map(x => (
+                <FormAccion key={x.id} action={quitarEmpleadoTienda} boton="Quitar" className="mini" limpiar={false} confirmar={`¿Quitar a ${x.nombre} de ${t.nombre}? Deja de ver la mercancía.`}>
+                  <input type="hidden" name="id" value={x.id} /><span>👤 {x.nombre}</span></FormAccion>))}
+              <FormAccion action={agregarEmpleadoTienda} boton="Agregar empleado" className="mini" limpiar={false}>
+                <input type="hidden" name="consignatario_id" value={t.id} />
+                <select name="usuario_id" defaultValue="" required><option value="" disabled>Elige su usuario…</option>
+                  {usuarios.filter(u => !ocupados.has(u.id)).map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}</select></FormAccion>
+              <p className="muted">Ve los productos de la tienda con su costo y precio de venta, y reporta ventas. No ve lo que la tienda debe ni sus pagos.
+                Primero créale un usuario en Configuración → Usuarios (rol Colaborador, sin permisos).</p>
+            </>}
           </details>))}
       </section>
       {opera.length > 0 && <section className="caja">
