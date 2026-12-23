@@ -27,7 +27,7 @@ export default function ResumenCierre({ r }) {
         <table>
           <thead><tr><th>Producto en la tienda al corte</th><th className="n">Unidades</th><th className="n">Valor pactado</th></tr></thead>
           <tbody>{r.inventario.map(x => (
-            <tr key={x.codigo}><td>{x.codigo} · {x.descripcion}</td><td className="n">{num(x.unidades)}</td><td className="n">{cop(x.valor_pactado)}</td></tr>))}</tbody>
+            <tr key={`${x.codigo} ${x.descripcion}`}><td>{x.codigo} · {x.descripcion}</td><td className="n">{num(x.unidades)}</td><td className="n">{cop(x.valor_pactado)}</td></tr>))}</tbody>
         </table>)}
     </>
   );

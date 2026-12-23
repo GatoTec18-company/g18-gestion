@@ -1,9 +1,8 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { sql } from '@/lib/db';
 import { contexto } from '@/lib/sesion';
 import { cop, fecha, fechaHora } from '@/lib/formato';
-import { empresasConsignacion, entregaCompleta, ESTADOS_ENTREGA, puedeVerEntrega } from '@/lib/consignacion';
+import { empresasConsignacion, entregaCompleta, ESTADOS_ENTREGA, productosParaEntrega, puedeVerEntrega } from '@/lib/consignacion';
 import { Encabezado } from '@/components/ui/Comunes';
 import Comprobantes from '@/components/ui/Comprobantes';
 import FormAccion from '@/components/formularios/FormAccion';
@@ -22,8 +21,7 @@ export default async function Entrega({ params, searchParams }) {
   if (!empresasConsignacion(ctx).includes(e.empresa_id)) redirect('/mi-consignacion');   // la tienda ve sus entregas en su portal
   const opera = ctx.empresasCon('consignacion').includes(e.empresa_id);
   const autoriza = ctx.empresasCon('consignacion_autorizar').includes(e.empresa_id);
-  const productos = opera && e.estado === 'borrador' ? await sql(`select id, codigo, descripcion, referencia, costo_ref, precio_ref, maneja_serial from productos
-                                                                  where empresa_id = $1 and (activo or id = any($2)) order by descripcion`, [e.empresa_id, e.lineas.map(l => l.producto_id)]) : [];
+  const productos = opera && e.estado === 'borrador' ? await productosParaEntrega(ctx, e.lineas.map(l => l.producto_id)) : [];
   const [nombre, tono] = ESTADOS_ENTREGA[e.estado];
   const historia = [
     ['Creada', e.creado_en, e.creado_nombre],

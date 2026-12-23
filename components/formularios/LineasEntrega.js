@@ -35,7 +35,7 @@ export default function LineasEntrega({ productos, iniciales = [] }) {
               <tr key={f.k}>
                 <td><select name="producto_id" value={f.producto_id} onChange={e => cambiar(f.k, 'producto_id', e.target.value)}>
                   <option value="">Elige…</option>
-                  {productos.map(x => <option key={x.id} value={x.id}>{x.codigo} · {x.descripcion}{x.referencia ? ` (${x.referencia})` : ''}</option>)}</select></td>
+                  {productos.map(x => <option key={x.id} value={x.id}>{x.codigo} · {x.descripcion}{x.referencia ? ` (${x.referencia})` : ''}{x.empresa ? ` — ${x.empresa}` : ''}</option>)}</select></td>
                 <td>
                   <input name="cantidad" type={p?.maneja_serial ? 'hidden' : 'text'} inputMode="numeric" value={p?.maneja_serial ? '' : f.cantidad}
                     onChange={e => cambiar(f.k, 'cantidad', e.target.value)} style={{ width: 70 }} />
@@ -55,7 +55,7 @@ export default function LineasEntrega({ productos, iniciales = [] }) {
         <tfoot><tr><td><button type="button" className="btn-sec" onClick={() => setFilas(fs => [...fs, vacia()])}>+ Agregar producto</button></td>
           <td><b>{und} und.</b></td><td /><td /><td /><td className="n"><b>{cop(total)}</b></td><td /></tr></tfoot>
       </table>
-      {productos.length === 0 && <p className="aviso error">No hay productos activos en el catálogo de esta empresa. Créalos primero en la pestaña Productos.</p>}
+      {productos.length === 0 && <p className="aviso error">No hay productos activos en el catálogo. Créalos primero en la pestaña Productos.</p>}
     </div>
   );
 }
