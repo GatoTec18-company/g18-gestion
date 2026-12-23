@@ -173,16 +173,17 @@ export const quitarEmpleadoTienda = accion('consignacion', async (ctx, fd) => {
 
 // ───────── Entregas (ENT) ─────────
 
-// Lee las líneas del formulario y las valida contra el catálogo
-async function leerLineas(q, fd, empresa) {
+// Lee las líneas del formulario y las valida contra el catálogo. Sirven los productos de cualquier empresa donde la persona
+// maneja consignación, sin importar de cuál sea la tienda; al corregir, también los que la entrega ya tenía (previos).
+async function leerLineas(q, fd, empresas, previos = []) {
   const col = k => fd.getAll(k).map(String);
   const prod = col('producto_id'), cant = col('cantidad'), costo = col('costo'), pact = col('pactado'), sug = col('sugerido'), ser = col('seriales');
   const lineas = [];
   for (let i = 0; i < prod.length; i++) {
     if (!uuid(prod[i])) continue;
     const n = `Línea ${lineas.length + 1}`;
-    const [p] = await q('select * from productos where id = $1 and empresa_id = $2', [prod[i], empresa]);
-    exigir(p, `${n}: el producto no es de la empresa dueña de la mercancía.`);
+    const [p] = await q('select * from productos where id = $1 and (empresa_id = any($2) or id = any($3))', [prod[i], empresas, previos]);
+    exigir(p, `${n}: el producto no está en tu catálogo.`);
     exigir(p.activo, `${n}: el producto ${p.codigo} está inactivo.`);
     const seriales = p.maneja_serial ? [...new Set(String(ser[i] ?? '').split(/[\r\n,;]+/).map(s => s.trim().toUpperCase()).filter(Boolean))] : null;
     const cantidad = p.maneja_serial ? seriales.length : Math.floor(Number(cant[i]));
@@ -226,7 +227,7 @@ export const crearEntrega = accion('consignacion', async (ctx, fd) => {
   await transaccion(async q => {
     const c = await registro(q, ctx, 'consignatarios', texto(fd.get('consignatario_id')), 'consignacion', 'Consignatario');
     exigir(c.activo, `${c.nombre} está inactivo.`);
-    const lineas = await leerLineas(q, fd, c.empresa_id);
+    const lineas = await leerLineas(q, fd, ctx.empresasCon('consignacion'));
     await serialesLibres(q, lineas, null);
     const [{ n }] = await q(`select siguiente_numero($1, 'consig_ENT') n`, [c.empresa_id]);
     const [e] = await q(`insert into consig_entregas (empresa_id, numero, consignatario_id, fecha, bodega, entrega_nombre, recibe_nombre, observaciones, creado_por)
@@ -243,7 +244,8 @@ export const editarEntrega = accion('consignacion', async (ctx, fd) => {
   await transaccion(async q => {
     const e = await registro(q, ctx, 'consig_entregas', texto(fd.get('id')), 'consignacion', 'Entrega');
     exigir(e.estado === 'borrador', 'Solo se puede corregir una entrega en borrador. Una autorizada se anula y se hace otra.');
-    const lineas = await leerLineas(q, fd, e.empresa_id);
+    const previos = (await q('select producto_id from consig_entrega_lineas where entrega_id = $1', [e.id])).map(l => l.producto_id);
+    const lineas = await leerLineas(q, fd, ctx.empresasCon('consignacion'), previos);
     await serialesLibres(q, lineas, e.id);
     await q(`update consig_entregas set fecha = $2, bodega = $3, entrega_nombre = $4, recibe_nombre = $5, observaciones = $6 where id = $1`, [e.id, ...cabecera(fd)]);
     await guardarLineas(q, e.id, lineas);

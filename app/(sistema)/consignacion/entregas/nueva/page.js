@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { sql } from '@/lib/db';
 import { requerir } from '@/lib/sesion';
 import { hoy } from '@/lib/fechas';
+import { productosParaEntrega } from '@/lib/consignacion';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
 import LineasEntrega from '@/components/formularios/LineasEntrega';
@@ -13,8 +14,7 @@ export default async function NuevaEntrega({ searchParams }) {
   const ids = ctx.empresasCon('consignacion');
   const tiendas = await sql('select id, codigo, nombre, empresa_id, ciudad from consignatarios where empresa_id = any($1) and activo order by nombre', [ids]);
   const t = tiendas.find(x => x.id === ctx.sp.c) ?? (tiendas.length === 1 ? tiendas[0] : null);
-  const productos = t ? await sql(`select id, codigo, descripcion, referencia, costo_ref, precio_ref, maneja_serial from productos
-                                   where empresa_id = $1 and activo order by descripcion`, [t.empresa_id]) : [];
+  const productos = t ? await productosParaEntrega(ctx) : [];
   return (
     <>
       <Encabezado titulo="Nueva entrega en consignación" sub="Queda como borrador: entra al inventario de la tienda cuando se autoriza" />
