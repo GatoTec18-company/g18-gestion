@@ -2,8 +2,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { crearMovimiento } from '@/servidor/libro';
 import useEnvio from './useEnvio';
+import CampoCategoria from './CampoCategoria';
 
-export default function FormMovimiento({ hoy, cuentas, bolsillos, categorias, proveedores, gastosFijos }) {
+export default function FormMovimiento({ hoy, cuentas, bolsillos, categorias, proveedores, gastosFijos, personas = [] }) {
   const { estado, enviando, onSubmit } = useEnvio(crearMovimiento);
   const [tipo, setTipo] = useState('egreso');
   const ref = useRef(null);
@@ -27,9 +28,7 @@ export default function FormMovimiento({ hoy, cuentas, bolsillos, categorias, pr
           <option value="">{tipo !== 'egreso' ? 'Repartir 75/10/10/5' : 'Elegir…'}</option>
           {bolsillos.map(b => <option key={b.id} value={b.id}>{b.codigo} · {b.nombre}</option>)}</select></label>
         {tipo === 'egreso' && <>
-          <label>Categoría<select name="categoria_id" defaultValue="" required>
-            <option value="" disabled>Elegir…</option>
-            {categorias.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+          <CampoCategoria categorias={categorias} personas={personas} />
           <label>Proveedor (opcional)<select name="tercero_id" defaultValue="">
             <option value="">—</option>
             {proveedores.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>

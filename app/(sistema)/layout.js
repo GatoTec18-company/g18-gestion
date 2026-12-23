@@ -28,8 +28,10 @@ const MENU = [
     ['/proveedores', 'Proveedores', 'proveedores', '🏭'],
     ['/creditos', 'Créditos y bancos', 'creditos', '🏦'],
     ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos', '📌'],
+    ['/nomina', 'Nómina', 'nomina', '👷'],
     ['/horas', 'Horas trabajadas', 'horas', '⏱️'],
-    ['/mis-horas', 'Mis horas', 'mis_horas', '⏱️']]],
+    ['/mis-horas', 'Mis horas', 'mis_horas', '⏱️'],
+    ['/mi-sueldo', 'Mi sueldo', 'mi_sueldo', '💵']]],
   ['Análisis', [
     ['/proyeccion', '¿Me alcanza la plata?', 'reportes', '🔮'],
     ['/reportes', 'Reportes', 'reportes', '📊'],
@@ -39,14 +41,15 @@ const MENU = [
     ['/configuracion', 'Configuración', 'configuracion', '⚙️']]],
 ];
 // Barra de abajo en el celular: las 4 primeras que la persona pueda ver, en este orden; lo demás va en "Más"
-const BARRA = ['/mi-consignacion', '/mis-horas', '/', '/libro', '/pedidos', '/compras', '/ventas', '/cartera', '/clientes', '/alertas'];
+const BARRA = ['/mi-consignacion', '/mis-horas', '/mi-sueldo', '/', '/libro', '/pedidos', '/compras', '/ventas', '/cartera', '/clientes', '/alertas'];
 
 export default async function Sistema({ children }) {
   const ctx = await contexto();
-  // "Mis horas" solo para quien está ligado a alguien del personal por horas
-  const [{ mis_horas: misHoras, mi_consig: miConsig }] = await sql(`select exists (select 1 from personal_horas where usuario_id = $1) mis_horas,
+  // "Mis horas" o "Mi sueldo" solo para quien está ligado a alguien de la nómina
+  const [{ mis_horas: misHoras, mi_sueldo: miSueldo, mi_consig: miConsig }] = await sql(`select exists (select 1 from personal_horas where usuario_id = $1 and forma_pago = 'horas') mis_horas,
+    exists (select 1 from personal_horas where usuario_id = $1 and forma_pago <> 'horas') mi_sueldo,
     exists (select 1 from consignatarios where usuario_id = $1 and activo) mi_consig`, [ctx.usuario.id]);
-  const ve = p => p === 'admin' ? ctx.esAdmin : p === 'mis_horas' ? misHoras : p === 'mi_consignacion' ? miConsig : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision')) || (p === 'consignacion' && (ctx.puede('consignacion_ver') || ctx.puede('consignacion_autorizar')));
+  const ve = p => p === 'admin' ? ctx.esAdmin : p === 'mis_horas' ? misHoras : p === 'mi_sueldo' ? miSueldo : p === 'mi_consignacion' ? miConsig : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision')) || (p === 'consignacion' && (ctx.puede('consignacion_ver') || ctx.puede('consignacion_autorizar')));
   const grupos = MENU.map(([t, its]) => [t, its.filter(([, , p]) => ve(p))]).filter(([, its]) => its.length);
   const avisos = await alertasRapidas(ctx);
   const rojas = avisos.filter(a => a.nivel === 'rojo').length;
@@ -56,7 +59,7 @@ export default async function Sistema({ children }) {
   }
   const contador = h => h === '/cartera' && pendientes ? pendientes : h === '/alertas' && avisos.length ? (rojas || avisos.length) : null;
   const todas = grupos.flatMap(([, its]) => its);
-  const barra = BARRA.map(h => todas.find(x => x[0] === h)).filter(Boolean).slice(0, 4).map(([h, n, , i]) => [h, n.split(' ')[0] === '¿Me' ? 'Plata' : n.split(' ')[0], i, contador(h)]);
+  const barra = BARRA.map(h => todas.find(x => x[0] === h)).filter(Boolean).slice(0, 4).map(([h, n, , i]) => [h, n.startsWith('¿Me') ? 'Plata' : /^Mis? /.test(n) ? n : n.split(' ')[0], i, contador(h)]);
   return (
     <div className="app">
       <Lateral avisos={rojas} barra={barra}>

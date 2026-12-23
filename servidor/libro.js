@@ -61,7 +61,11 @@ async function datosMovimiento(q, ctx, fd) {
     tercero_id: texto(fd.get('tercero_id')),
     gasto_fijo_id: tipo === 'egreso' ? texto(fd.get('gasto_fijo_id')) : null,
     credito_id: tipo === 'egreso' ? texto(fd.get('credito_id')) : null,
+    persona_id: tipo === 'egreso' ? texto(fd.get('persona_id')) : null,
   };
+  // Nómina: a quién se le dio la plata y si fue adelanto o pago (el personal es del negocio, no de una empresa)
+  d.nomina_tipo = d.persona_id ? (['adelanto', 'extra'].includes(fd.get('nomina_tipo')) ? fd.get('nomina_tipo') : 'pago') : null;
+  if (d.persona_id) exigir((await q('select 1 from personal_horas where id = $1', [d.persona_id])).length, 'Persona no encontrada.');
   // Pago de crédito: qué parte fue interés (no baja la deuda)
   d.interes = d.credito_id && texto(fd.get('interes')) ? monto(fd.get('interes')) : null;
   if (d.interes !== null) exigir(d.interes >= 0 && d.interes <= valor, 'Los intereses no pueden ser más que el pago.');
@@ -91,9 +95,10 @@ export const crearMovimiento = accion('libro', async (ctx, fd) => {
   await transaccion(async q => {
     const d = await datosMovimiento(q, ctx, fd);
     const [m] = await q(`insert into movimientos (empresa_id, fecha, tipo, cuenta_id, monto, concepto, categoria_id, bolsillo_id,
-               tercero_id, gasto_fijo_id, credito_id, clase, interes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`,
+               tercero_id, gasto_fijo_id, credito_id, clase, interes, persona_horas_id, nomina_tipo)
+               values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning id`,
       [ctx.empresaId, d.fecha, d.tipo, d.cuenta_id, d.monto, d.concepto, d.categoria_id, d.bolsillo_id,
-       d.tercero_id, d.gasto_fijo_id, d.credito_id, d.clase, d.interes]);
+       d.tercero_id, d.gasto_fijo_id, d.credito_id, d.clase, d.interes, d.persona_id, d.nomina_tipo]);
     await guardarComprobante(q, { empresaId: ctx.empresaId, destino: 'movimiento', registroId: m.id, archivo: fd.get('comprobante') });
   }, ctx.usuario.id);
   return { ok: true, mensaje: `${fd.get('tipo') === 'saldo_inicial' ? 'Saldo inicial' : fd.get('tipo') === 'ingreso' ? 'Ingreso' : 'Egreso'} guardado.`, t: Date.now() };
@@ -111,6 +116,7 @@ export const editarMovimiento = accion('libro', async (ctx, fd) => {
     await q(`update movimientos set fecha=$2, tipo=$3, cuenta_id=$4, monto=$5, concepto=$6, categoria_id=$7, bolsillo_id=$8,
                tercero_id=$9, gasto_fijo_id=$10, credito_id=$11, interes=$12 where id = $1`,
       [id, d.fecha, d.tipo, d.cuenta_id, d.monto, d.concepto, d.categoria_id, d.bolsillo_id, d.tercero_id, d.gasto_fijo_id, d.credito_id, d.interes]);
+    if (fd.has('persona_id')) await q('update movimientos set persona_horas_id = $2, nomina_tipo = $3 where id = $1', [id, d.persona_id, d.nomina_tipo]);
   }, ctx.usuario.id);
   return { ok: true, mensaje: 'Corregido.' };
 });
