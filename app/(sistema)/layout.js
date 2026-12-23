@@ -19,7 +19,8 @@ const MENU = [
     ['/pedidos', 'Pedidos bajo encargo', 'pedidos', '📦'],
     ['/clientes', 'Clientes', 'clientes', '👥'],
     ['/consignacion', 'Consignación', 'consignacion', '🏪'],
-    ['/mi-consignacion', 'Mi consignación', 'mi_consignacion', '🏪']]],
+    ['/mi-consignacion', 'Mi consignación', 'mi_consignacion', '🏪'],
+    ['/mi-tienda', 'Mi tienda', 'mi_tienda', '🏪']]],
   ['Plata del día a día', [
     ['/libro', 'Libro diario', 'libro', '📒'],
     ['/compras', 'Compras', 'compras', '🛒'],
@@ -41,15 +42,16 @@ const MENU = [
     ['/configuracion', 'Configuración', 'configuracion', '⚙️']]],
 ];
 // Barra de abajo en el celular: las 4 primeras que la persona pueda ver, en este orden; lo demás va en "Más"
-const BARRA = ['/mi-consignacion', '/mis-horas', '/mi-sueldo', '/', '/libro', '/pedidos', '/compras', '/ventas', '/cartera', '/clientes', '/alertas'];
+const BARRA = ['/mi-consignacion', '/mi-tienda', '/mis-horas', '/mi-sueldo', '/', '/libro', '/pedidos', '/compras', '/ventas', '/cartera', '/clientes', '/alertas'];
 
 export default async function Sistema({ children }) {
   const ctx = await contexto();
   // "Mis horas" o "Mi sueldo" solo para quien está ligado a alguien de la nómina
-  const [{ mis_horas: misHoras, mi_sueldo: miSueldo, mi_consig: miConsig }] = await sql(`select exists (select 1 from personal_horas where usuario_id = $1 and forma_pago = 'horas') mis_horas,
+  const [{ mis_horas: misHoras, mi_sueldo: miSueldo, mi_consig: miConsig, mi_tienda: miTienda }] = await sql(`select exists (select 1 from personal_horas where usuario_id = $1 and forma_pago = 'horas') mis_horas,
     exists (select 1 from personal_horas where usuario_id = $1 and forma_pago <> 'horas') mi_sueldo,
-    exists (select 1 from consignatarios where usuario_id = $1 and activo) mi_consig`, [ctx.usuario.id]);
-  const ve = p => p === 'admin' ? ctx.esAdmin : p === 'mis_horas' ? misHoras : p === 'mi_sueldo' ? miSueldo : p === 'mi_consignacion' ? miConsig : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision')) || (p === 'consignacion' && (ctx.puede('consignacion_ver') || ctx.puede('consignacion_autorizar')));
+    exists (select 1 from consignatarios where usuario_id = $1 and activo) mi_consig,
+    exists (select 1 from consig_empleados x join consignatarios c on c.id = x.consignatario_id where x.usuario_id = $1 and x.activo and c.activo) mi_tienda`, [ctx.usuario.id]);
+  const ve = p => p === 'admin' ? ctx.esAdmin : p === 'mis_horas' ? misHoras : p === 'mi_sueldo' ? miSueldo : p === 'mi_consignacion' ? miConsig : p === 'mi_tienda' ? miTienda : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision')) || (p === 'consignacion' && (ctx.puede('consignacion_ver') || ctx.puede('consignacion_autorizar')));
   const grupos = MENU.map(([t, its]) => [t, its.filter(([, , p]) => ve(p))]).filter(([, its]) => its.length);
   const avisos = await alertasRapidas(ctx);
   const rojas = avisos.filter(a => a.nivel === 'rojo').length;
