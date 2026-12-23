@@ -43,7 +43,7 @@ export const guardarPersonaHoras = accion('horas', async (ctx, fd) => {
       }
       await q('update personal_horas set usuario_id = $2 where id = $1', [id, usuario]);
     }
-    else await q('insert into personal_horas (nombre, valor_hora) values ($1, $2)', [nombre, valor]);
+    if (!id) await q('insert into personal_horas (nombre, valor_hora) values ($1, $2)', [nombre, valor]);
   }, ctx.usuario.id);
   return { ok: true, mensaje: id ? 'Datos guardados.' : `${nombre} agregado.` };
 });
@@ -112,8 +112,8 @@ export const pagarHoras = accion('horas', async (ctx, fd) => {
     await deLaEmpresa(q, 'cuentas', cuenta, ctx.empresaId);
     await deLaEmpresa(q, 'bolsillos', bolsillo, ctx.empresaId);
     await deLaEmpresa(q, 'categorias_gasto', categoria, ctx.empresaId);
-    await q(`insert into movimientos (empresa_id, fecha, tipo, cuenta_id, monto, concepto, categoria_id, bolsillo_id, persona_horas_id)
-             values ($1,$2,'egreso',$3,$4,$5,$6,$7,$8)`,
+    await q(`insert into movimientos (empresa_id, fecha, tipo, cuenta_id, monto, concepto, categoria_id, bolsillo_id, persona_horas_id, nomina_tipo)
+             values ($1,$2,'egreso',$3,$4,$5,$6,$7,$8,'pago')`,
       [ctx.empresaId, fecha, cuenta, valor, texto(fd.get('concepto')) ?? `Pago de horas · ${p.nombre}`, categoria, bolsillo, persona]);
   }, ctx.usuario.id);
   return { ok: true, mensaje: `Pago de ${cop(valor)} a ${nombre} registrado en el Libro diario.` };

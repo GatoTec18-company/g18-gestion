@@ -7,6 +7,7 @@ import { cop, fecha, nombreMes } from '@/lib/formato';
 import { Encabezado, SelectorMes, Vacio } from '@/components/ui/Comunes';
 import FormMovimiento from '@/components/formularios/FormMovimiento';
 import FormVentasDia from '@/components/formularios/FormVentasDia';
+import { personasNomina } from '@/lib/nomina';
 import FormEgreso from '@/components/formularios/FormEgreso';
 
 const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
@@ -20,8 +21,8 @@ function TablaEgresos({ filas }) {
       <tbody>{filas.map(m => (
         <tr key={m.id}>
           <td className="nw" data-label="📅">{fecha(m.fecha).slice(0, 5)}</td>
-          <td className="t-tit"><Link href={`/libro/movimiento/${m.id}`} className="link-editar" title="Corregir o anular">{m.concepto}</Link>{m.adjuntos > 0 && <Link href={`/libro/movimiento/${m.id}`} className="clip" title="Tiene comprobante">📎{m.adjuntos > 1 ? m.adjuntos : ''}</Link>}{(m.tercero || m.gasto_fijo || m.pedido || m.cuenta_si_varias) &&
-            <div className="muted">{[m.cuenta_si_varias, m.tercero, m.gasto_fijo, m.pedido].filter(Boolean).join(' · ')}</div>}</td>
+          <td className="t-tit"><Link href={`/libro/movimiento/${m.id}`} className="link-editar" title="Corregir o anular">{m.concepto}</Link>{m.adjuntos > 0 && <Link href={`/libro/movimiento/${m.id}`} className="clip" title="Tiene comprobante">📎{m.adjuntos > 1 ? m.adjuntos : ''}</Link>}{(m.tercero || m.gasto_fijo || m.pedido || m.persona || m.cuenta_si_varias) &&
+            <div className="muted">{[m.cuenta_si_varias, m.tercero, m.gasto_fijo, m.pedido, m.persona && `👷 ${m.persona}`].filter(Boolean).join(' · ')}</div>}</td>
           <td data-label="Bolsillo">{m.bolsillo}</td>
           <td className="muted">{m.categoria ?? '—'}</td>
           <td className="n t-mon">{cop(m.monto)}</td>
@@ -36,19 +37,19 @@ export default async function Libro({ searchParams }) {
   const ctx = await requerir(searchParams, 'libro');
   const { empresa, mes, mesInicio, sp } = ctx;
   const e = empresa.id;
-  const [movs, cuentas, bolsillos, categorias, proveedores, gastosFijos, ventasDia, resumenBolsillos, creditos] = await Promise.all([
+  const [movs, cuentas, bolsillos, categorias, proveedores, gastosFijos, ventasDia, resumenBolsillos, creditos, personas] = await Promise.all([
     sql(`select m.id, m.fecha, m.tipo, m.clase, m.monto, m.concepto, c.nombre cuenta, c.tipo cuenta_tipo, b.codigo bolsillo,
-            cg.nombre categoria, t.nombre tercero, g.concepto gasto_fijo, p.numero pedido,
+            cg.nombre categoria, t.nombre tercero, g.concepto gasto_fijo, p.numero pedido, ph.nombre persona,
             (select count(*)::int from comprobantes x where x.movimiento_id = m.id) adjuntos
          from movimientos m join cuentas c on c.id = m.cuenta_id
          left join bolsillos b on b.id = m.bolsillo_id left join categorias_gasto cg on cg.id = m.categoria_id
          left join terceros t on t.id = m.tercero_id left join gastos_fijos g on g.id = m.gasto_fijo_id
-         left join pedidos p on p.id = m.pedido_id
+         left join pedidos p on p.id = m.pedido_id left join personal_horas ph on ph.id = m.persona_horas_id
          where m.empresa_id = $1 and date_trunc('month', m.fecha) = $2::date
          order by m.fecha desc, m.creado_en desc`, [e, mesInicio]),
     sql(`select id, nombre, tipo from cuentas where empresa_id = $1 and activa order by (nombre = 'Bancos') desc, tipo, nombre`, [e]),
     sql('select id, codigo, nombre from bolsillos where empresa_id = $1 order by orden', [e]),
-    sql('select id, nombre from categorias_gasto where empresa_id = $1 and activa order by nombre', [e]),
+    sql('select id, nombre, tipo from categorias_gasto where empresa_id = $1 and activa order by nombre', [e]),
     sql(`select t.id, t.nombre || case when t.empresa_id <> $1 then ' (de ' || split_part(x.nombre, ' ', 1) || ')' else '' end nombre
          from terceros t join empresas x on x.id = t.empresa_id
          where t.empresa_id = any($2) and t.es_proveedor and not t.proveedor_archivado order by t.empresa_id <> $1, t.nombre`, [e, ctx.empresas.map(x => x.id)]),
@@ -72,6 +73,7 @@ export default async function Libro({ searchParams }) {
     sql(`select c.id, c.entidad || coalesce(' · ' || c.descripcion, '') || case when c.empresa_id <> $1 then ' (de ' || split_part(e.nombre, ' ', 1) || ')' else '' end nombre,
            s.saldo, c.tasa, c.tasa_periodo from creditos c join v_creditos s on s.id = c.id join empresas e on e.id = c.empresa_id
          where c.empresa_id = any($2) and c.activo order by c.empresa_id <> $1, c.entidad`, [e, ctx.empresas.map(x => x.id)]),
+    personasNomina(),
   ]);
 
   // Ventas del día: mapa para el formulario y tabla día por día del mes
@@ -97,7 +99,7 @@ export default async function Libro({ searchParams }) {
   const egEf = egresos.filter(x => EFECTIVO.includes(x.cuenta_tipo));
   const egBc = egresos.filter(x => !EFECTIVO.includes(x.cuenta_tipo)).map(x => ({ ...x, cuenta_si_varias: cuentasBanco.length > 1 ? x.cuenta : null }));
   const otros = movs.filter(x => !(x.tipo === 'egreso' && x.clase === 'operacion') && !x.concepto.startsWith('Ventas del día'));
-  const comunes = { hoy, bolsillos, categorias, proveedores, gastosFijos, creditos };
+  const comunes = { hoy, bolsillos, categorias, proveedores, gastosFijos, creditos, personas };
   const bol = medio => resumenBolsillos.filter(r => r.medio === medio);
 
   return (
@@ -175,7 +177,7 @@ export default async function Libro({ searchParams }) {
           <summary>Otros movimientos ({otros.length}): saldos iniciales, otros ingresos, traslados</summary>
           <div style={{ marginTop: 12 }}>
             <FormMovimiento hoy={hoy} cuentas={cuentas} bolsillos={bolsillos} categorias={categorias}
-              proveedores={proveedores} gastosFijos={gastosFijos} />
+              proveedores={proveedores} gastosFijos={gastosFijos} personas={personas} />
             {otros.length > 0 && (
               <div className="tabla-cont" style={{ marginTop: 12 }}><table className="tarjetas">
                 <thead><tr><th>Fecha</th><th>Concepto</th><th>Cuenta</th><th>Bolsillo</th><th className="n">Entra</th><th className="n">Sale</th></tr></thead>
