@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { sql } from '@/lib/db';
 import { contexto } from '@/lib/sesion';
+import { tiendaDelEmpleado } from '@/lib/consignacion';
 import { Encabezado } from '@/components/ui/Comunes';
 
 export default async function SinPermiso({ searchParams }) {
@@ -10,6 +11,7 @@ export default async function SinPermiso({ searchParams }) {
   if (yo) redirect(yo.forma_pago === 'horas' ? '/mis-horas' : '/mi-sueldo');
   // La tienda en consignación entra directo a su mercancía
   if ((await sql('select 1 from consignatarios where usuario_id = $1 and activo', [ctx.usuario.id])).length) redirect('/mi-consignacion');
+  if (await tiendaDelEmpleado(ctx.usuario.id)) redirect('/mi-tienda');
   return (
     <>
       <Encabezado titulo="Sin acceso" />
