@@ -76,6 +76,10 @@ node scripts/nube.mjs probar     # prueba la conexión
 node scripts/nube.mjs migrar     # crea las tablas
 node scripts/nube.mjs copiar     # copia todos los datos del Mac y verifica que cuadren
 node scripts/nube.mjs respaldo   # descarga una copia de los datos de la nube a respaldos/
+node scripts/nube.mjs programar  # respaldo automático diario en este Mac (respaldos/diarios)
+node scripts/nube.mjs restaurar respaldos/diarios/diario_AAAA-MM-DD.json.gz   # lo carga en la base local g18_restaurada y lo comprueba
 ```
+
+**Recuperar la nube desde un respaldo:** primero `restaurar`, revisar los datos y luego `node scripts/nube.mjs copiar --desde g18_restaurada` (pide escribir COPIAR, porque reemplaza lo que haya en la nube).
 
 Recomendado en Supabase: Settings → API → desactivar la *Data API* (la app no la usa).
