@@ -52,23 +52,45 @@ export function VentasAcumuladas({ dias, mes, mesAnterior }) {
   );
 }
 
-// Ventas y egresos por mes. meses: [{ mes, nombre, ventas, egresos }]
-export function FlujoMeses({ meses }) {
+// Barras por día, semana o mes. filas: [{ k, nombre, corto, ... }] · series: [[campo, nombre, color]]
+export function Barras({ filas, series, diferencia }) {
   const [i, setI] = useState(null);
-  const max = tope(Math.max(1, ...meses.flatMap(m => [m.ventas, m.egresos])));
+  const max = tope(Math.max(1, ...filas.flatMap(f => series.map(([k]) => f[k]))));
+  const cada = Math.ceil(filas.length / 8);           // con muchas barras, solo algunas etiquetas
   return (
     <>
-      <div className="leyenda"><span style={{ '--c': 'var(--marca-2)' }}>Ventas</span><span style={{ '--c': 'var(--serie-2)' }}>Egresos</span></div>
-      <Marco max={max} claseX="meses" x={meses.map(m => m.nombre.slice(0, 3))}>
+      {series.length > 1 && <div className="leyenda">{series.map(([k, t, c]) => <span key={k} style={{ '--c': c }}>{t}</span>)}</div>}
+      <Marco max={max} claseX="dias" x={filas.map((f, k) => ({ t: f.corto, px: ((k + .5) / filas.length) * 100, k })).filter(x => (filas.length - 1 - x.k) % cada === 0)}>
         <div className="graf-meses" onPointerLeave={() => setI(null)}>
-          {meses.map((m, k) => (
-            <button type="button" key={m.mes} className="graf-mes" onPointerEnter={() => setI(k)} onFocus={() => setI(k)} onBlur={() => setI(null)}
-              aria-label={`${m.nombre}: ventas ${cop(m.ventas)}, egresos ${cop(m.egresos)}`}>
-              <b style={{ height: `${(m.ventas / max) * 100}%`, background: 'var(--marca-2)' }} /><b style={{ height: `${(m.egresos / max) * 100}%`, background: 'var(--serie-2)' }} />
+          {filas.map((f, k) => (
+            <button type="button" key={f.k} className="graf-mes" onPointerEnter={() => setI(k)} onFocus={() => setI(k)} onBlur={() => setI(null)}
+              aria-label={`${f.nombre}: ${series.map(([c, t]) => `${t} ${cop(f[c])}`).join(', ')}`}>
+              {series.map(([c, , color]) => <b key={c} style={{ height: `${(f[c] / max) * 100}%`, background: color }} />)}
             </button>))}
         </div>
-        {i !== null && <Nota izq={((i + .5) / meses.length) * 100} titulo={meses[i].nombre} filas={[['Ventas', meses[i].ventas, 'var(--marca-2)'], ['Egresos', meses[i].egresos, 'var(--serie-2)'], ['Diferencia', meses[i].ventas - meses[i].egresos]]} />}
+        {i !== null && filas[i] && <Nota izq={((i + .5) / filas.length) * 100} titulo={filas[i].nombre}
+          filas={[...series.map(([c, t, color]) => [t, filas[i][c], color]), ...(diferencia ? [['Diferencia', filas[i][series[0][0]] - filas[i][series[1][0]]]] : [])]} />}
       </Marco>
+    </>
+  );
+}
+
+const Cab = ({ titulo, children }) => <div className="caja-cab"><div><h2>{titulo}</h2>{children && <p>{children}</p>}</div></div>;
+// Los dos gráficos de barras del panel, con un solo control para verlos por día, semana o mes
+export function VentasYFlujo({ datos }) {
+  const [por, setPor] = useState('dia');
+  const filas = datos[por];
+  return (
+    <>
+      <div className="graf-control"><h2 className="seccion">Ventas, ingresos y gastos</h2>
+        <div className="segmentos" role="group" aria-label="Agrupar por">{[['dia', 'Por día'], ['semana', 'Por semana'], ['mes', 'Por mes']].map(([k, t]) =>
+          <button type="button" key={k} aria-pressed={por === k} onClick={() => setPor(k)}>{t}</button>)}</div></div>
+      <div className="panel-mitades">
+        <section className="caja"><Cab titulo="Ventas">Lo vendido, se haya cobrado o no</Cab>
+          <Barras key={por} filas={filas} series={[['ventas', 'Ventas', 'var(--marca-2)']]} /></section>
+        <section className="caja"><Cab titulo="Ingresos y gastos">Plata que entró y plata que salió</Cab>
+          <Barras key={por} filas={filas} series={[['ingresos', 'Ingresos', 'var(--serie-3)'], ['gastos', 'Gastos', 'var(--serie-2)']]} diferencia /></section>
+      </div>
     </>
   );
 }

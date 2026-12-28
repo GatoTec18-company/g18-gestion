@@ -5,7 +5,9 @@ import { ROLES } from '@/lib/permisos';
 import { sql } from '@/lib/db';
 import Lateral from '@/components/marco/Lateral';
 import Navegacion from '@/components/marco/Navegacion';
+import Buscador from '@/components/marco/Buscador';
 import SelectorEmpresa from '@/components/marco/SelectorEmpresa';
+import Icono from '@/components/ui/Icono';
 import { cerrarSesion } from '@/servidor/sesion';
 
 export const dynamic = 'force-dynamic';
@@ -62,18 +64,33 @@ export default async function Sistema({ children }) {
   const contador = h => h === '/cartera' && pendientes ? pendientes : h === '/alertas' && avisos.length ? (rojas || avisos.length) : null;
   const todas = grupos.flatMap(([, its]) => its);
   const barra = BARRA.map(h => todas.find(x => x[0] === h)).filter(Boolean).slice(0, 4).map(([h, n, , i]) => [h, n.startsWith('¿Me') ? 'Plata' : /^Mis? /.test(n) ? n : n.split(' ')[0], i, contador(h)]);
+  const fechaHoy = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date());
+  const iniciales = ctx.usuario.nombre.split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
   return (
     <div className="app">
       <Lateral avisos={rojas} barra={barra}>
         <div className="marca solo-escritorio"><span className="logo">G18</span><span>Gestión</span></div>
-        <SelectorEmpresa empresas={ctx.empresas} actual={ctx.empresa.id} />
         <Navegacion grupos={grupos.map(([t, its]) => [t, its.map(([h, n, , i]) => [h, n, contador(h), i])])} />
-        <div className="pie">
+        <div className="pie solo-celular">
           <Link href="/mi-cuenta" className="quien" title="Mi cuenta"><b>{ctx.usuario.nombre}</b><span>{ROLES[ctx.rol]?.t ?? ctx.rol} · Mi cuenta</span></Link>
           <form action={cerrarSesion}><button className="btn-salir">Cerrar sesión</button></form>
         </div>
       </Lateral>
-      <main className="contenido" data-empresa={ctx.empresa.id}>{children}</main>
+      <div className="principal">
+        <header className="superior no-imprimir">
+          <SelectorEmpresa empresas={ctx.empresas} actual={ctx.empresa.id} />
+          <Buscador pantallas={todas.map(([h, n, , i]) => [h, n, i])} />
+          <div className="superior-der solo-escritorio">
+            <span className="fecha-hoy"><Icono n="calendario" />{fechaHoy}</span>
+            <Link href="/alertas" className="boton-menu" aria-label={`Notificaciones${avisos.length ? `: ${avisos.length}` : ''}`}><Icono n="campana" />{avisos.length > 0 && <span className="contador">{rojas || avisos.length}</span>}</Link>
+            <details className="menu-usuario" name="menu-usuario">
+              <summary><span className="avatar">{iniciales}</span><span className="menu-nombre"><b>{ctx.usuario.nombre}</b><small>{ROLES[ctx.rol]?.t ?? ctx.rol}</small></span></summary>
+              <div><Link href="/mi-cuenta">Mi cuenta</Link><form action={cerrarSesion}><button>Cerrar sesión</button></form></div>
+            </details>
+          </div>
+        </header>
+        <main className="contenido" data-empresa={ctx.empresa.id}>{children}</main>
+      </div>
     </div>
   );
 }

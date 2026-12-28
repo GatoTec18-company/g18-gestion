@@ -1,0 +1,41 @@
+import { sql } from '@/lib/db';
+import { contextoAccion, SinPermiso } from '@/lib/sesion';
+import { cop, fecha } from '@/lib/formato';
+
+export const dynamic = 'force-dynamic';
+
+// Buscador general: cada persona encuentra solo lo que ya puede ver en su menú.
+const NORM = c => `translate(lower(coalesce(${c}, '')), 'áéíóúüñ', 'aeiouun')`;
+export async function GET(req) {
+  let ctx;
+  try { ctx = await contextoAccion(null); } catch (e) { if (e instanceof SinPermiso) return Response.json({ error: e.message }, { status: 401 }); throw e; }
+  if (ctx.usuario.debeCambiarClave) return Response.json({ grupos: [] }, { status: 403 });
+  const q = String(new URL(req.url).searchParams.get('q') ?? '').trim().slice(0, 60);
+  if (q.length < 2) return Response.json({ grupos: [] });
+  const patron = `%${q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\\%_]/g, '\\$&')}%`;
+  // Un valor escrito como 120.000 también busca por monto
+  const monto = /^\$?[\d.]{3,}$/.test(q) ? Number(q.replace(/[^\d]/g, '')) : null;
+  const con = cols => `(${cols.map(c => `${NORM(c)} like $2`).join(' or ')})`;
+  const grupos = [], tareas = [];
+  const buscar = (orden, titulo, puede, consulta, params, fila) => { if (puede) tareas.push(sql(consulta, params).then(r => { if (r.length) grupos.push({ orden, titulo, filas: r.map(fila) }); })); };
+
+  const cl = ctx.empresasCon('clientes'), pe = ctx.empresasCon('pedidos'), pr = ctx.empresasCon('proveedores');
+  const ca = [...new Set([...ctx.empresasCon('cartera'), ...ctx.empresasCon('revision')])];
+  buscar(1, 'Clientes', ctx.puede('clientes'), `select t.id, t.nombre, t.documento, t.telefono from terceros t where t.es_cliente and t.empresa_id = any($1)
+    and ${con(['t.nombre', 't.documento', 't.telefono'])} order by t.nombre limit 5`, [cl, patron],
+    x => ({ href: `/clientes/${x.id}`, icono: 'personas', texto: x.nombre, detalle: [x.documento && `CC ${x.documento}`, x.telefono].filter(Boolean).join(' · ') }));
+  buscar(2, 'Pedidos', ctx.puede('pedidos'), `select p.id, p.numero, p.producto, p.cliente, p.fecha_pedido from v_pedidos p where p.empresa_id = any($1)
+    and ${con(['p.numero', 'p.producto', 'p.cliente', 'p.telefono'])} order by p.fecha_pedido desc limit 5`, [pe, patron],
+    x => ({ href: `/pedidos/${x.id}`, icono: 'caja', texto: `${x.numero} · ${x.producto ?? ''}`, detalle: [x.cliente, fecha(x.fecha_pedido)].filter(Boolean).join(' · ') }));
+  buscar(3, 'Ventas', ctx.puede('cartera') || ctx.puede('revision'), `select v.producto, v.cliente, v.monto, v.fecha_venta, v.numero_factura, v.etapa from v_cuentas_por_cobrar v
+    where v.empresa_id = any($1) and (${con(['v.producto', 'v.cliente', 'v.documento', 'v.numero_factura', 'v.referencia', 'v.entidad'])} or v.monto = $3) order by v.fecha_venta desc limit 5`, [ca, patron, monto],
+    x => ({ href: `/cartera?etapa=${x.etapa}`, icono: 'tarjeta', texto: x.producto ?? 'Venta', detalle: [x.cliente, cop(x.monto), fecha(x.fecha_venta)].filter(Boolean).join(' · ') }));
+  buscar(4, 'Proveedores', ctx.puede('proveedores'), `select t.nombre from terceros t where t.es_proveedor and not t.proveedor_archivado and t.empresa_id = any($1)
+    and ${con(['t.nombre', 't.documento'])} order by t.nombre limit 4`, [pr, patron],
+    x => ({ href: '/proveedores', icono: 'camion', texto: x.nombre, detalle: 'Estado de cuenta' }));
+  buscar(5, 'Libro diario', ctx.puede('libro'), `select m.id, m.fecha, m.tipo, m.monto, m.concepto, t.nombre tercero from movimientos m left join terceros t on t.id = m.tercero_id
+    where m.empresa_id = any($1) and (${con(['m.concepto', 't.nombre'])} or m.monto = $3) order by m.fecha desc, m.creado_en desc limit 6`, [[ctx.empresaId], patron, monto],
+    x => ({ href: `/libro/movimiento/${x.id}`, icono: 'libro', texto: x.concepto, detalle: `${x.tipo === 'ingreso' ? '+' : '−'}${cop(x.monto)} · ${fecha(x.fecha)}` }));
+  await Promise.all(tareas);
+  return Response.json({ grupos: grupos.sort((a, b) => a.orden - b.orden) }, { headers: { 'Cache-Control': 'no-store' } });
+}

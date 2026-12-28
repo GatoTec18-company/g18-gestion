@@ -1,41 +1,78 @@
 import Link from 'next/link';
 import { sql, uno } from '@/lib/db';
 import { requerir } from '@/lib/sesion';
-import { hoy as hoyCol } from '@/lib/fechas';
-import { cop, mesVecino, nombreMes } from '@/lib/formato';
-import { Encabezado, SelectorMes } from '@/components/ui/Comunes';
+import { cop, fecha, nombreMes } from '@/lib/formato';
+import { Encabezado } from '@/components/ui/Comunes';
 import Icono from '@/components/ui/Icono';
-import { FlujoMeses, VentasAcumuladas } from '@/components/ui/Graficos';
+import { VentasAcumuladas, VentasYFlujo } from '@/components/ui/Graficos';
 import ListaAlertas from '@/components/ui/ListaAlertas';
 import { alertasRapidas } from '@/lib/alertas';
 import { metaConjunta, veTodasLasEmpresas } from '@/lib/metaConjunta';
-
-const TIPO_GASTO = {
-  proveedores: 'Proveedores', inversion: 'Inversión', gasto_fijo: 'Gasto fijo', gasto_variable: 'Gasto variable',
-  nomina: 'Nómina', deuda_financieros: 'Deuda y financieros', impuestos_bancarios: 'Impuestos y bancarios', otros: 'Otros',
-};
+import { actividad, agrupar, leerPeriodo, masDias, mercanciaEnTiendas, PERIODOS, porCobrar, serieDiaria, sumar } from '@/lib/tablero';
 
 const Cab = ({ icono, titulo, children }) => <div className="caja-cab"><span className="ico-caja"><Icono n={icono} /></span><div><h2>{titulo}</h2>{children && <p>{children}</p>}</div></div>;
-// Cambio contra los mismos días del mes anterior. bueno: si subir es buena noticia
-function Delta({ ahora, antes, bueno = true, nota }) {
-  if (!antes) return null;
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const corta = f => `${+f.slice(8)} ${MESES[+f.slice(5, 7) - 1]}`;
+const pct = x => `${Math.round(x * 100)} %`;
+
+// Nombre del período y con qué se compara
+function nombres(p) {
+  const rango = (a, b) => (a === b ? corta(a) : `${corta(a)} al ${corta(b)}`);
+  const titulo = p.tipo === 'dia' ? `${corta(p.desde)} ${p.desde.slice(0, 4)}` : p.tipo === 'semana' ? rango(p.desde, p.hasta)
+    : p.tipo === 'mes' ? nombreMes(p.desde.slice(0, 7)) : p.desde.slice(0, 4);
+  return { titulo, contra: rango(p.antesDesde, p.antesHasta) };
+}
+
+// Cambio contra los mismos días del período anterior. bueno: si subir es buena noticia
+function Delta({ ahora, antes, bueno = true, contra, parcial }) {
+  if (parcial) return <div className="de">Sin comparación: el libro empezó el {corta(parcial)}</div>;
+  if (!(antes > 0)) return <div className="de">Sin datos anteriores para comparar</div>;
   const p = Math.round(((ahora - antes) / antes) * 100);
-  return <div className="de"><span className={`delta ${p === 0 ? '' : (p > 0) === bueno ? 'pos' : 'neg'}`}>{p > 0 ? '▲' : p < 0 ? '▼' : '='} {Math.abs(p)} %</span> {nota}</div>;
+  return <div className="de"><span className={`delta ${p === 0 ? '' : (p > 0) === bueno ? 'pos' : 'neg'}`}>{p > 0 ? '▲' : p < 0 ? '▼' : '='} {Math.abs(p)} %</span> contra {contra}</div>;
+}
+// Tarjeta de indicador. medida: qué parte (0 a 1) y qué significa
+function Indicador({ titulo, que, icono, color, valor, medida, children }) {
+  return (
+    <div className="kpi indicador" style={{ '--c': color }}>
+      <div className="kpi-cab"><div className="et"><b>{titulo}</b>{que}</div><span className="ico-caja"><Icono n={icono} /></span></div>
+      <div className="va">{valor}</div>
+      {medida && <><div className="medida" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.max(0, medida[0] * 100))}%` }} /></div><div className="de">{medida[1]}</div></>}
+      {children}
+    </div>
+  );
+}
+function Actividad({ icono, titulo, sub, href, filas, vacio, className = '' }) {
+  return (
+    <section className={`caja ${className}`}>
+      <Cab icono={icono} titulo={titulo}>{sub}{href && <> <Link href={href}>Ver todo</Link></>}</Cab>
+      {filas.length === 0 ? <p className="vacio">{vacio}</p> : (
+        <ul className="actividad">{filas.map((x, i) => (
+          <li key={i}><span className="fe">{corta(x.fecha)}</span>
+            <span className="tx">{x.href ? <Link href={x.href}>{x.texto}</Link> : x.texto}<small>{x.detalle}</small></span>
+            <b className={x.signo > 0 ? 'pos' : ''}>{x.signo ? (x.signo > 0 ? '+' : '−') : ''}{cop(x.monto)}</b></li>))}</ul>)}
+    </section>
+  );
 }
 
 export default async function Panel({ searchParams }) {
   const ctx = await requerir(searchParams, 'panel');
-  const { empresa, mes, mesInicio } = ctx;
-  const e = empresa.id;
-  const mesAntes = mesVecino(mes, -1), hoyStr = hoyCol();
-  const enCurso = mes === hoyStr.slice(0, 7);
-  const diaCorte = enCurso ? Number(hoyStr.slice(8)) : 31;
-  const [r, conjunta, veTodas, saldo, bols, gastos, dias, ped, cxc, gf, meses, antes] = await Promise.all([
-    uno('select * from v_resumen_mes where empresa_id = $1 and mes = $2', [e, mesInicio]),
+  const { empresa, sp } = ctx, e = empresa.id;
+  const p = leerPeriodo(sp), P = nombres(p);
+  const mes = p.corte.slice(0, 7), mesInicio = `${mes}-01`;
+  const verCostos = ctx.puede('pedidos_costos'), verLibro = ctx.puede('libro');
+  // Una sola lectura: 12 meses hasta el final del período (y el período con el que se compara)
+  const inicio = [`${+p.corte.slice(0, 4) - 1}-${p.corte.slice(5, 7)}-01`, p.antesDesde, p.desde].sort()[0];
+  const mesAntes = masDias(mesInicio, -1).slice(0, 7);
+  const [serie, cxc, act, tiendas, conjunta, veTodas, saldo, bols, gastos, ped, avisos, libro] = await Promise.all([
+    serieDiaria(e, inicio, p.corte),
+    porCobrar(e),
+    verLibro ? actividad(e) : null,
+    mercanciaEnTiendas(e),
     metaConjunta(mesInicio),
     veTodasLasEmpresas(ctx, 'panel'),
-    uno(`select coalesce(sum(case tipo when 'ingreso' then monto else -monto end), 0) saldo from movimientos
-         where empresa_id = $1 and fecha < ($2::date + interval '1 month')`, [e, mesInicio]),
+    uno(`select coalesce(sum(case m.tipo when 'ingreso' then m.monto else -m.monto end), 0) saldo,
+           coalesce(sum(case m.tipo when 'ingreso' then m.monto else -m.monto end) filter (where c.tipo in ('efectivo','caja_menor')), 0) efectivo
+         from movimientos m join cuentas c on c.id = m.cuenta_id where m.empresa_id = $1 and m.fecha <= $2`, [e, p.corte]),
     sql(`select b.codigo, b.nombre, b.porcentaje,
            coalesce(sum(x.monto) filter (where x.medio in ('efectivo','caja_menor')), 0) efectivo,
            coalesce(sum(x.monto) filter (where x.medio in ('banco','billetera')), 0) banco,
@@ -48,99 +85,142 @@ export default async function Panel({ searchParams }) {
                     where m.fecha < ($2::date + interval '1 month')) x on x.bolsillo_id = b.id
          where b.empresa_id = $1
          group by b.id order by b.orden`, [e, mesInicio]),
-    sql(`select categoria, tipo, monto from v_gastos_categoria where empresa_id = $1 and mes = $2 order by monto desc`, [e, mesInicio]),
-    sql(`select extract(day from d)::int dia, coalesce(sum(m.monto), 0) total
-         from generate_series($2::date, ($2::date + interval '1 month - 1 day'), interval '1 day') d
-         left join movimientos m on m.fecha = d::date and m.empresa_id = $1 and m.tipo = 'ingreso' and m.clase = 'operacion'
-         group by d order by d`, [e, mesInicio]),
-    uno(`select count(*) filter (where alerta = 'ATRASADO') atrasados, count(*) filter (where alerta = 'FALTA VALOR') sin_valor,
-           count(*) filter (where alerta = 'POR PEDIR') por_pedir, coalesce(sum(saldo) filter (where estado <> 'cancelado'), 0) saldo
-         from v_pedidos where empresa_id = any($1)`, [ctx.empresasCon('panel')]),
-    uno(`select coalesce(sum(pendiente), 0) pendiente, count(*) filter (where estado = 'Vencido') vencidas,
-           count(*) filter (where estado = 'Por vencer') por_vencer,
-           count(*) filter (where estado = 'Pagado: falta aplicar en factura') sin_aplicar
-         from v_cuentas_por_cobrar where empresa_id = any($1) and etapa <> 'rechazada'`, [ctx.empresasCon('panel')]),
-    uno(`select count(*) filter (where estado = 'Vencido') vencidos, coalesce(sum(greatest(diferencia, 0)), 0) por_pagar
-         from gastos_fijos_mes($1, $2)`, [e, mesInicio]),
-    sql(`select to_char(mes, 'YYYY-MM') mes, coalesce(ventas_caja, 0) ventas, coalesce(egresos, 0) egresos from v_resumen_mes
-         where empresa_id = $1 and mes between $2 and $3 order by mes`, [e, `${mesVecino(mes, -5)}-01`, mesInicio]),
-    sql(`select extract(day from fecha)::int dia, coalesce(sum(monto) filter (where tipo = 'ingreso'), 0) ventas, coalesce(sum(monto) filter (where tipo = 'egreso'), 0) egresos
-         from movimientos where empresa_id = $1 and clase = 'operacion' and fecha >= $2 and fecha < $3 group by 1`, [e, `${mesAntes}-01`, mesInicio]),
+    sql(`select cg.nombre categoria, sum(m.monto) monto from movimientos m left join categorias_gasto cg on cg.id = m.categoria_id
+         where m.empresa_id = $1 and m.tipo = 'egreso' and m.clase = 'operacion' and m.fecha between $2 and $3 group by 1 order by 2 desc`, [e, p.desde, p.corte]),
+    uno(`select count(*) filter (where alerta = 'FALTA VALOR') sin_valor, count(*) filter (where alerta = 'POR PEDIR') por_pedir from v_pedidos where empresa_id = $1`, [e]),
+    alertasRapidas(ctx),
+    uno(`select min(fecha) desde from movimientos where empresa_id = $1 and clase = 'operacion'`, [e]),
   ]);
-
-  const avisos = await alertasRapidas(ctx);
-  const ventas = r?.ventas_caja ?? 0, egresos = r?.egresos ?? 0;
-  const meta = veTodas ? conjunta.meta : null;
-  const pctMeta = meta ? conjunta.ventas / meta : null;
+  const a = sumar(serie.dias, p.desde, p.corte), b = sumar(serie.dias, p.antesDesde, p.antesHasta);
+  // Un período anterior a medias (la app empezó a usarse en la mitad) no sirve para comparar
+  const parcial = libro.desde && libro.desde > p.antesDesde ? libro.desde : null;
   const totalGastos = gastos.reduce((s, g) => s + g.monto, 0);
-  const diasCon = dias.filter(d => d.total > 0).length;
-  const porTipo = Object.entries(gastos.reduce((a, g) => ({ ...a, [g.tipo ?? 'sin']: (a[g.tipo ?? 'sin'] ?? 0) + g.monto }), {}))
-    .sort((a, b) => b[1] - a[1]);
-  // Gráfico de ventas acumuladas y comparación con los mismos días del mes anterior
-  const ultimoAntes = new Date(Date.UTC(+mesAntes.slice(0, 4), +mesAntes.slice(5), 0)).getUTCDate();
-  const sumaAntes = (k, hasta) => antes.reduce((s, x) => s + (x.dia <= hasta ? Number(x[k]) : 0), 0);
-  let acum = 0;
-  const acumulado = Array.from({ length: Math.max(dias.length, ultimoAntes) }, (_, i) => {
-    const dia = i + 1, d = dias[i];
-    if (d) acum += d.total;
-    return { dia, actual: d && dia <= diaCorte ? acum : null, anterior: antes.length && dia <= ultimoAntes ? sumaAntes('ventas', dia) : null };
-  });
-  const notaAntes = enCurso ? `que al día ${diaCorte} de ${nombreMes(mesAntes).split(' ')[0]}` : `que ${nombreMes(mesAntes).split(' ')[0]}`;
-  const pasados = bols.filter(b => b.gasto > b.le_toco).length;
+  const pasados = bols.filter(x => x.gasto > x.le_toco).length;
+  const meta = veTodas ? conjunta.meta : null;
+
+  // Gráficos: desde el primer día con datos, para no mostrar meses vacíos
+  const primero = serie.dias.find(d => d.ingresos || d.gastos || d.ventas)?.fecha ?? p.corte;
+  const conDatos = serie.dias.filter(d => d.fecha >= primero);
+  const barras = {
+    dia: agrupar(serie.dias.slice(-30), 'dia').map(g => ({ ...g, corto: corta(g.k), nombre: corta(g.k) })),
+    semana: agrupar(conDatos, 'semana').slice(-12).map(g => ({ ...g, corto: corta(g.k), nombre: `Semana del ${corta(g.k)}` })),
+    mes: agrupar(conDatos, 'mes').map(g => ({ ...g, corto: MESES[+g.k.slice(5) - 1], nombre: nombreMes(g.k) + (libro.desde?.startsWith(g.k) && !libro.desde.endsWith('-01') ? ` (libro desde el ${corta(libro.desde)})` : '') })),
+  };
+  // Evolución: ventas acumuladas del mes contra el mes anterior
+  const del = m => serie.dias.filter(d => d.fecha.startsWith(m));
+  const largo = m => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0)).getUTCDate();
+  const antesCompleto = libro.desde && libro.desde <= `${mesAntes}-01`;
+  const hayAntes = antesCompleto && del(mesAntes).some(d => d.ventas > 0);
+  const suma = (m, dia) => del(m).reduce((s, d) => s + (+d.fecha.slice(8) <= dia ? d.ventas : 0), 0);
+  const evolucion = Array.from({ length: Math.max(largo(mes), largo(mesAntes)) }, (_, i) => i + 1).map(dia => ({
+    dia, actual: dia <= +p.corte.slice(8) ? suma(mes, dia) : null, anterior: hayAntes && dia <= largo(mesAntes) ? suma(mesAntes, dia) : null }));
+
+  // Actividad reciente
+  const CLASE = { financiada: 'Registrada en seguimiento de ventas', pedido: 'Pedido entregado', consignacion: 'Vendido por la tienda' };
+  const puedeIr = h => (h.startsWith('/pedidos') ? ctx.puede('pedidos') : h.startsWith('/cartera') ? ctx.puede('cartera') || ctx.puede('revision') : ['consignacion', 'consignacion_ver', 'consignacion_autorizar'].some(ctx.puede));
+  const ultimasVentas = [
+    ...serie.dias.slice(-60).filter(d => d.mostrador > 0).map(d => ({ fecha: d.fecha, texto: 'Ventas de mostrador', detalle: 'Total del día, sin cobros ni abonos', monto: d.mostrador })),
+    ...serie.eventos.map(v => ({ fecha: v.fecha, texto: v.detalle, detalle: CLASE[v.clase], monto: v.monto, href: puedeIr(v.href) ? v.href : null })),
+  ].sort((x, y) => (x.fecha < y.fecha ? 1 : x.fecha > y.fecha ? -1 : 0)).slice(0, 6);
+  const delLibro = (m, signo) => ({ fecha: m.fecha, texto: m.concepto, detalle: [m.categoria, m.tercero, signo && m.cuenta, signo && m.clase !== 'operacion' && { traslado: 'Traslado', prestamo: 'Préstamo', ajuste: 'Ajuste', saldo_inicial: 'Saldo inicial' }[m.clase]].filter(Boolean).join(' · '),
+    monto: m.monto, href: m.href ? (ctx.puede('proveedores') ? m.href : null) : `/libro/movimiento/${m.id}`, signo: signo ? (m.tipo === 'ingreso' ? 1 : -1) : 0 });
+  const conCosto = serie.eventos.filter(v => v.costo !== null && v.fecha >= p.desde && v.fecha <= p.corte).sort((x, y) => y.monto - x.monto).slice(0, 4);
+  const enlace = (periodo, f) => `/?periodo=${periodo}&fecha=${f}`;
 
   return (
     <>
-      <Encabezado titulo="Panel financiero" sub={`${empresa.nombre} · ${nombreMes(mes)}`}>
-        <SelectorMes mes={mes} ruta="/" />
+      <Encabezado titulo="Panel" sub={`${empresa.nombre} · ${P.titulo}${p.enCurso && p.tipo !== 'dia' ? ' (hasta hoy)' : ''}`}>
+        <div className="segmentos" role="group" aria-label="Período">{PERIODOS.map(([k, t]) => <Link key={k} href={enlace(k, p.ref)} aria-current={p.tipo === k ? 'true' : undefined}>{t}</Link>)}</div>
+        <div className="mes-nav">
+          <Link href={enlace(p.tipo, p.anterior)} aria-label="Período anterior">‹</Link><span>{P.titulo}</span>
+          {p.siguiente ? <Link href={enlace(p.tipo, p.siguiente)} aria-label="Período siguiente">›</Link> : <i aria-hidden="true">›</i>}
+        </div>
       </Encabezado>
 
-      <section className="kpis panel-kpis">
-        <div className="kpi"><div className="kpi-cab"><div className="et">Ventas del mes</div><span className="ico-caja"><Icono n="proyeccion" /></span></div><div className="va">{cop(ventas)}</div>
-          <div className="de">Efectivo {cop(r?.ventas_efectivo ?? 0)} · Banco {cop(r?.ventas_banco ?? 0)}</div>
-          <Delta ahora={ventas} antes={sumaAntes('ventas', diaCorte)} nota={notaAntes} /></div>
-        <div className="kpi"><div className="kpi-cab"><div className="et">Egresos</div><span className="ico-caja"><Icono n="baja" /></span></div><div className="va">{cop(egresos)}</div>
-          <div className="de">{r?.gastos_sin_categoria ? `${r.gastos_sin_categoria} sin categoría` : 'Todos con categoría'}</div>
-          <Delta ahora={egresos} antes={sumaAntes('egresos', diaCorte)} bueno={false} nota={notaAntes} /></div>
-        <div className="kpi"><div className="kpi-cab"><div className="et">Flujo neto</div><span className="ico-caja"><Icono n="prestamo" /></span></div><div className={`va ${ventas - egresos < 0 ? 'neg' : 'pos'}`}>{cop(ventas - egresos)}</div>
-          <div className="de">Ventas − egresos</div></div>
-        <div className="kpi"><div className="kpi-cab"><div className="et">Saldo real (caja + bancos)</div><span className="ico-caja"><Icono n="billete" /></span></div><div className={`va ${saldo.saldo < 0 ? 'neg' : ''}`}>{cop(saldo.saldo)}</div>
-          <div className="de">Al cierre del mes</div></div>
-        {veTodas && <div className="kpi"><div className="kpi-cab"><div className="et">Meta conjunta (las dos empresas)</div><span className="ico-caja"><Icono n="meta" /></span></div>
-          <div className="va">{pctMeta === null ? '—' : `${Math.round(pctMeta * 100)} %`}</div>
-          <div className="de">{meta ? `${cop(conjunta.ventas)} de ${cop(meta)}` : 'Sin meta para este mes'}</div>
-          {pctMeta !== null && <div className="barra"><div style={{ width: `${Math.min(100, pctMeta * 100)}%` }} /></div>}
-          {meta && <div className="de">{conjunta.porEmpresa.map(x => `${x.nombre.split(' ')[0]} ${cop(x.ventas)}`).join(' · ')}</div>}</div>}
+      <section className="kpis panel-kpis" aria-label="Indicadores financieros">
+        <Indicador titulo="Ventas" que="Lo vendido en el período" icono="proyeccion" color="var(--marca-2)" valor={cop(a.ventas)}
+          medida={a.ventas > 0 ? [a.mostrador / a.ventas, `${pct(a.mostrador / a.ventas)} mostrador · ${pct(1 - a.mostrador / a.ventas)} financiadas, pedidos y tiendas`] : null}>
+          <Delta ahora={a.ventas} antes={b.ventas} contra={P.contra} parcial={parcial} /></Indicador>
+        <Indicador titulo="Ingresos" que="Plata que ya entró" icono="billete" color="var(--serie-3)" valor={cop(a.ingresos)}
+          medida={a.ingresos > 0 ? [a.banco / a.ingresos, `Cuentas ${cop(a.banco)} · Efectivo ${cop(a.efectivo)}`] : null}>
+          <Delta ahora={a.ingresos} antes={b.ingresos} contra={P.contra} parcial={parcial} /></Indicador>
+        <Indicador titulo="Gastos" que="Todo lo que salió" icono="baja" color="var(--serie-2)" valor={cop(a.gastos)}
+          medida={a.gastos > 0 ? [a.mercancia / a.gastos, `${pct(a.mercancia / a.gastos)} mercancía y proveedores`] : null}>
+          <Delta ahora={a.gastos} antes={b.gastos} bueno={false} contra={P.contra} parcial={parcial} /></Indicador>
+        {verCostos && <Indicador titulo="Utilidad" que="Ganancia real" icono="barras" color="var(--serie-4)"
+          valor={a.utilidad === null ? <span className="sin-dato">{a.ventas > 0 ? 'Falta el costo' : 'Sin ventas'}</span> : <span className={a.utilidad < 0 ? 'neg' : ''}>{cop(a.utilidad)}</span>}
+          medida={a.ventas > 0 ? [a.cobertura, `Se conoce el costo del ${pct(a.cobertura)} de lo vendido`] : null}>
+          {a.utilidad === null && a.conCosto > 0 && <div className="de">Ganancia de esa parte: <b>{cop(a.margen)}</b></div>}</Indicador>}
+        <Indicador titulo="Por cobrar" que="Cartera pendiente hoy" icono="tarjeta" color="var(--serie-5)" valor={cop(cxc.total)}
+          medida={[cxc.total ? cxc.vencido / cxc.total : 0, cxc.vencido > 0 ? <span className="neg">{cop(cxc.vencido)} vencido</span> : 'Nada vencido']}>
+          {cxc.sin_entregar > 0 && <div className="de">Aparte, {cop(cxc.sin_entregar)} de pedidos sin entregar</div>}</Indicador>
       </section>
+      <details className="caja como-se-calcula"><summary>¿Cómo se calcula cada cifra?</summary>
+        <ul>
+          <li><b>Ventas:</b> mostrador {cop(a.mostrador)} + registradas {cop(a.financiada)} + pedidos entregados {cop(a.pedido)} + consignación {cop(a.consignacion)} = {cop(a.ventas)}.</li>
+          <li><b>Mostrador:</b> ingresos del Libro diario {cop(a.ingresos)} menos {cop(a.ingresos - a.mostrador)} de cobros y abonos que venían en esos totales, porque esa plata es de ventas que se cuentan aparte = {cop(a.mostrador)}.</li>
+          <li><b>Ingresos:</b> todo lo que entró según el Libro diario, sea de ventas de hoy o de cobros. No incluye préstamos ni traslados.</li>
+          <li><b>Utilidad:</b> ventas menos lo que costó lo vendido y menos los gastos de operación. Solo aparece cuando se conoce el costo de al menos el 95 % de lo vendido.</li>
+        </ul>
+        {a.sinUbicar > 0 && <p className="aviso error">Hay {cop(a.sinUbicar)} en cobros o abonos registrados que no se ven en el total del Libro diario de esos días. Puede que falte anotarlos o que hayan entrado a la otra empresa.</p>}
+      </details>
 
-      <div className="panel-graficos">
+      <VentasYFlujo datos={barras} />
+      <div className={verCostos ? 'panel-graficos' : ''}>
         <section className="caja">
-          <Cab icono="proyeccion" titulo="Ventas acumuladas">Este mes contra el anterior, día a día</Cab>
-          <VentasAcumuladas dias={acumulado} mes={nombreMes(mes)} mesAnterior={nombreMes(mesAntes)} />
+          <Cab icono="proyeccion" titulo="Evolución de ventas">Lo que se va sumando en el mes{antesCompleto ? ', contra el anterior' : libro.desde ? `. Se comparará con el mes anterior cuando haya uno completo (el libro empezó el ${corta(libro.desde)})` : ''}</Cab>
+          <VentasAcumuladas dias={evolucion} mes={nombreMes(mes)} mesAnterior={nombreMes(mesAntes)} />
+        </section>
+        {verCostos && <section className="caja">
+          <Cab icono="barras" titulo="Rentabilidad">{P.titulo} · solo ventas con costo registrado</Cab>
+          {a.conCosto > 0 ? <>
+            <div className="rentabilidad"><b className={a.margen < 0 ? 'neg' : ''}>{pct(a.margen / a.conCosto)}</b><span>de ganancia: {cop(a.margen)} sobre {cop(a.conCosto)} vendidos</span></div>
+            <ul className="actividad">{conCosto.map((v, i) => <li key={i}><span className="fe">{corta(v.fecha)}</span><span className="tx">{puedeIr(v.href) ? <Link href={v.href}>{v.detalle}</Link> : v.detalle}<small>Costó {cop(v.costo)}</small></span><b className={v.monto - v.costo < 0 ? 'neg' : 'pos'}>{cop(v.monto - v.costo)}</b></li>)}</ul>
+          </> : <p className="vacio">Ninguna venta de este período tiene su costo registrado.</p>}
+          {a.cobertura < 0.95 && a.ventas > 0 && <p className="muted">Faltan los costos de {cop(a.ventas - a.conCosto)} vendidos. El Libro diario guarda el total del día, sin decir qué se vendió ni cuánto costó.</p>}
+        </section>}
+      </div>
+
+      <h2 className="seccion">Actividad reciente</h2>
+      <div className="panel-mitades">
+        <Actividad icono="recibo" titulo="Últimas ventas" sub="Lo vendido, aunque falte cobrarlo." filas={ultimasVentas} vacio="Todavía no hay ventas." />
+        {act && <Actividad icono="carrito" titulo="Últimas compras" sub="Mercancía, pedidos y equipos." filas={act.compras.map(m => delLibro(m))} vacio="Todavía no hay compras." />}
+        {act && <Actividad icono="tarjeta" titulo="Últimos pagos" sub="Proveedores, nómina, servicios y demás." filas={act.pagos.map(m => delLibro(m))} vacio="Todavía no hay pagos." />}
+        {act && <Actividad icono="libro" titulo="Movimientos de caja" sub="Todo lo que entró y salió." href="/libro" filas={act.caja.map(m => delLibro(m, true))} vacio="Todavía no hay movimientos." />}
+        <section className="caja">
+          <Cab icono="caja" titulo="Alertas de inventario">Existencias propias y en tiendas</Cab>
+          <ul className="alertas">
+            <li><Icono n="alerta" /><span><b>Bodega propia: sin inventario registrado</b><br /><span className="muted">Las alertas de existencias bajas saldrán aquí cuando exista el módulo de inventario.</span></span></li>
+            <li><Icono n="tienda" /><span>En tiendas a consignación: <b>{tiendas.unidades}</b> {tiendas.unidades === 1 ? 'unidad' : 'unidades'} por <b>{cop(tiendas.valor)}</b>{tiendas.agotados > 0 && <><br /><span className="muted">{tiendas.agotados} {tiendas.agotados === 1 ? 'producto agotado' : 'productos agotados'} en la tienda</span></>}</span></li>
+          </ul>
         </section>
         <section className="caja">
-          <Cab icono="billete" titulo="Flujo de caja">Ventas y egresos por mes</Cab>
-          {meses.length ? <FlujoMeses meses={meses.map(m => ({ mes: m.mes, nombre: nombreMes(m.mes), ventas: Number(m.ventas), egresos: Number(m.egresos) }))} /> : <p className="vacio">Todavía no hay movimientos.</p>}
+          <Cab icono="campana" titulo="Alertas"><Link href="/alertas">Ver todas</Link></Cab>
+          <ListaAlertas lista={avisos} max={4} />
         </section>
       </div>
 
+      <h2 className="seccion">Caja y gastos</h2>
       <div className="panel-graficos">
         <section className="caja">
-          <Cab icono="alerta" titulo="Alertas"><Link href="/alertas">Ver todas</Link></Cab>
-          <ListaAlertas lista={avisos} max={5} />
+          <Cab icono="barras" titulo="Gastos por categoría">{P.titulo}</Cab>
+          {gastos.length === 0 ? <p className="vacio">Sin gastos en este período.</p> : <div className="barras-h dos-lineas">{gastos.map(g => (
+            <div key={g.categoria ?? 'sin'} className="barra-h"><span>{g.categoria ?? 'Sin categoría'}</span><span className="n">{cop(g.monto)}</span>
+              <span className="muted n">{totalGastos ? Math.round((g.monto / totalGastos) * 100) : 0} %</span>
+              <div className="pista"><div style={{ width: `${(g.monto / Math.max(1, gastos[0].monto)) * 100}%`, background: 'var(--marca-2)' }} /></div></div>))}</div>}
         </section>
         <section className="caja">
-          <Cab icono="barras" titulo="En resumen">{nombreMes(mes)}</Cab>
+          <Cab icono="meta" titulo="Estado de la caja">{nombreMes(mes)}</Cab>
           <ul className="alertas">
-            {pasados > 0 && <li><Icono n="alerta" /><span><b>{pasados} de {bols.length}</b> bolsillos gastaron más de lo que les tocó por ventas</span></li>}
-            <li><Icono n="caja" /><span>Pedidos: por cobrar a clientes <b>{cop(ped.saldo)}</b> · <b>{ped.sin_valor}</b> sin valor · <b>{ped.por_pedir}</b> por pedir</span></li>
-            <li><Icono n="tarjeta" /><span>Por cobrar a entidades <b>{cop(cxc.pendiente)}</b></span></li>
-            <li><Icono n="calendario" /><span><b>{diasCon}</b> días con ventas · promedio <b>{cop(diasCon ? ventas / diasCon : 0)}</b></span></li>
+            <li><Icono n="billete" /><span>Saldo en caja y bancos: <b className={saldo.saldo < 0 ? 'neg' : ''}>{cop(saldo.saldo)}</b><br /><span className="muted">Efectivo {cop(saldo.efectivo)} · Cuentas {cop(saldo.saldo - saldo.efectivo)} · al {fecha(p.corte)}</span></span></li>
+            {meta > 0 && <li><Icono n="meta" /><span>Meta conjunta: <b>{pct(conjunta.ventas / meta)}</b><br /><span className="muted">{cop(conjunta.ventas)} recibidos entre las dos empresas, de {cop(meta)}</span></span></li>}
+            {pasados > 0 && <li><Icono n="alerta" /><span><b>{pasados} de {bols.length}</b> bolsillos gastaron más de lo que les tocó</span></li>}
+            {(ped.sin_valor > 0 || ped.por_pedir > 0) && <li><Icono n="caja" /><span>Pedidos: <b>{ped.por_pedir}</b> por pedir · <b>{ped.sin_valor}</b> sin valor</span></li>}
           </ul>
         </section>
       </div>
-
       <section className="caja">
-        <h2>Bolsillos <small>saldo acumulado al cierre del mes</small></h2>
+        <h2>Bolsillos <small>saldo acumulado al cierre de {nombreMes(mes)}</small></h2>
         <div className="tabla-cont"><table className="tarjetas">
           <thead><tr><th>Bolsillo</th><th className="n">%</th><th className="n">Efectivo</th><th className="n">Banco</th><th className="n">Total</th>
             <th className="n">Le tocó este mes</th><th className="n">Gastó este mes</th></tr></thead>
@@ -160,26 +240,6 @@ export default async function Panel({ searchParams }) {
             <td className="n" data-label="Le tocó este mes">{cop(bols.reduce((s, b) => s + b.le_toco, 0))}</td><td className="n" data-label="Gastó este mes">{cop(bols.reduce((s, b) => s + b.gasto, 0))}</td></tr></tfoot>
         </table></div>
       </section>
-
-      <div className="grilla">
-        <section className="caja">
-          <Cab icono="barras" titulo="Gastos por categoría">Porcentaje del gasto del mes</Cab>
-          {gastos.length === 0 ? <p className="vacio">Sin egresos este mes.</p> : <div className="barras-h dos-lineas">{gastos.map(g => (
-            <div key={g.categoria ?? 'sin'} className="barra-h"><span>{g.categoria ?? 'Sin categoría'}</span><span className="n">{cop(g.monto)}</span>
-              <span className="muted n">{totalGastos ? Math.round((g.monto / totalGastos) * 100) : 0} %</span>
-              <div className="pista"><div style={{ width: `${(g.monto / Math.max(1, gastos[0].monto)) * 100}%`, background: 'var(--marca-2)' }} /></div></div>))}</div>}
-        </section>
-        <section className="caja">
-          <h2>Gastos por tipo</h2>
-          <div className="tabla-cont"><table className="tarjetas">
-            <thead><tr><th>Tipo</th><th className="n">Monto</th><th className="n">% de las ventas</th></tr></thead>
-            <tbody>{porTipo.map(([t, m]) => (
-              <tr key={t}><td className="t-tit">{TIPO_GASTO[t] ?? 'Sin categoría'}</td><td className="n" data-label="Monto">{cop(m)}</td>
-                <td className="n" data-label="% de las ventas">{ventas ? Math.round((m / ventas) * 100) : 0} %</td></tr>))}
-            </tbody>
-          </table></div>
-        </section>
-      </div>
     </>
   );
 }
