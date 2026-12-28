@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import Icono from '@/components/ui/Icono';
 
 // Menú lateral. En el celular: barra superior con la marca y las alertas, y barra fija abajo
-// con los módulos más usados; "Más" abre el menú completo por grupos.
+// con los módulos más usados; "Menú" despliega el menú completo por módulos.
 export default function Lateral({ children, avisos = 0, barra = [] }) {
   const [abierto, setAbierto] = useState(false);
   const [destino, setDestino] = useState(null);
@@ -21,7 +21,8 @@ export default function Lateral({ children, avisos = 0, barra = [] }) {
         <div className="marca"><span className="logo">G18</span><span>Gestión</span></div>
         <Link href="/alertas" className="boton-menu" aria-label="Alertas"><Icono n="campana" />{avisos > 0 && <span className="contador">{avisos}</span>}</Link>
       </div>
-      <div className="lateral-cuerpo">{children}</div>
+      {/* al elegir una opción se cierra, aunque sea otra pestaña de la misma pantalla */}
+      <div className="lateral-cuerpo" onClick={e => { if (e.target.closest('a')) setAbierto(false); }}>{children}</div>
       <nav className="barra-abajo" aria-label="Accesos rápidos">
         {barra.map(([href, txt, icono, contador]) => (
           <Link key={href} href={href} className={!abierto && activo(href) ? 'activo' : ''} onClick={() => { setAbierto(false); if (href !== ruta) setDestino(href); }}>
@@ -29,7 +30,7 @@ export default function Lateral({ children, avisos = 0, barra = [] }) {
           </Link>
         ))}
         <button type="button" className={abierto || !enBarra ? 'activo' : ''} onClick={() => setAbierto(a => !a)} aria-expanded={abierto}>
-          <span className="ba-ico" aria-hidden="true"><Icono n={abierto ? 'cerrar' : 'menu'} /></span>{abierto ? 'Cerrar' : 'Más'}
+          <span className="ba-ico" aria-hidden="true"><Icono n={abierto ? 'cerrar' : 'menu'} /></span>{abierto ? 'Cerrar' : 'Menú'}
         </button>
       </nav>
     </aside>

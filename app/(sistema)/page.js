@@ -129,7 +129,7 @@ export default async function Panel({ searchParams }) {
 
   return (
     <>
-      <Encabezado titulo="Panel" sub={`${empresa.nombre} · ${P.titulo}${p.enCurso && p.tipo !== 'dia' ? ' (hasta hoy)' : ''}`}>
+      <Encabezado titulo="Dashboard" sub={`${empresa.nombre} · ${P.titulo}${p.enCurso && p.tipo !== 'dia' ? ' (hasta hoy)' : ''}`}>
         <div className="segmentos" role="group" aria-label="Período">{PERIODOS.map(([k, t]) => <Link key={k} href={enlace(k, p.ref)} aria-current={p.tipo === k ? 'true' : undefined}>{t}</Link>)}</div>
         <div className="mes-nav">
           <Link href={enlace(p.tipo, p.anterior)} aria-label="Período anterior">‹</Link><span>{P.titulo}</span>

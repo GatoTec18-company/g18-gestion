@@ -16,7 +16,7 @@ export default async function Categorias({ searchParams }) {
   </>;
   return (
     <section className="caja">
-      <h2>Categorías de gasto <small>el tipo agrupa los gastos en el Panel</small></h2>
+      <h2>Categorías de gasto <small>el tipo agrupa los gastos en el Dashboard</small></h2>
       <div className="lista-config">
         {lista.map(x => (
           <FormAccion key={x.id} action={guardarCategoria} boton="Guardar" className="mini" limpiar={false}>

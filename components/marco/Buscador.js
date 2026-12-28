@@ -31,7 +31,7 @@ export default function Buscador({ pantallas }) {
     return () => { clearTimeout(t); control.abort(); };
   }, [texto]);
   const todos = useMemo(() => {
-    const p = texto.length < 2 ? [] : pantallas.filter(([, n]) => sinTildes(n).includes(sinTildes(texto))).slice(0, 4).map(([href, n, icono]) => ({ href, texto: n, icono, detalle: 'Ir a la pantalla' }));
+    const p = texto.length < 2 ? [] : pantallas.filter(([, n, , m]) => sinTildes(`${n} ${m}`).includes(sinTildes(texto))).slice(0, 5).map(([href, n, icono, m]) => ({ href, texto: n, icono, detalle: n === m ? 'Ir a la pantalla' : m }));
     return [...(p.length ? [{ titulo: 'Pantallas', filas: p }] : []), ...grupos];
   }, [texto, grupos, pantallas]);
   const filas = todos.flatMap(g => g.filas);

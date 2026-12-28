@@ -12,38 +12,48 @@ import { cerrarSesion } from '@/servidor/sesion';
 
 export const dynamic = 'force-dynamic';
 
-// Menú por grupos. Cada opción: [ruta, nombre, permiso, ícono (components/ui/Icono.js)]
+// Menú por módulos: [módulo, ícono, subsecciones]. Cada subsección: [ruta, nombre, permiso].
+// Las alertas no van aquí: están en la campana de arriba.
 const MENU = [
-  [null, [['/', 'Panel', 'panel', 'inicio'], ['/alertas', 'Alertas', null, 'campana']]],
-  ['Ventas y clientes', [
-    ['/ventas', 'Ventas por confirmar', 'ventas_registrar', 'recibo'],
-    ['/cartera', 'Seguimiento de ventas', 'cartera', 'tarjeta'],
-    ['/pedidos', 'Pedidos bajo encargo', 'pedidos', 'caja'],
-    ['/clientes', 'Clientes', 'clientes', 'personas'],
-    ['/consignacion', 'Consignación', 'consignacion', 'tienda'],
-    ['/mi-consignacion', 'Mi consignación', 'mi_consignacion', 'tienda'],
-    ['/mi-tienda', 'Mi tienda', 'mi_tienda', 'tienda']]],
-  ['Plata del día a día', [
-    ['/libro', 'Libro diario', 'libro', 'libro'],
-    ['/compras', 'Compras', 'compras', 'carrito'],
-    ['/prestamos', 'Préstamos', 'libro', 'prestamo']]],
-  ['Pagos y deudas', [
-    ['/proveedores', 'Proveedores', 'proveedores', 'camion'],
-    ['/creditos', 'Créditos y bancos', 'creditos', 'banco'],
-    ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos', 'pin'],
-    ['/nomina', 'Nómina', 'nomina', 'nomina'],
-    ['/horas', 'Horas trabajadas', 'horas', 'reloj'],
-    ['/mis-horas', 'Mis horas', 'mis_horas', 'reloj'],
-    ['/mi-sueldo', 'Mi sueldo', 'mi_sueldo', 'billete']]],
-  ['Análisis', [
-    ['/proyeccion', '¿Me alcanza la plata?', 'reportes', 'proyeccion'],
-    ['/reportes', 'Reportes', 'reportes', 'barras'],
-    ['/cierre', 'Cierre de mes', 'cierre', 'calendario']]],
-  ['Administración', [
-    ['/historial', 'Historial de cambios', 'admin', 'historial'],
-    ['/configuracion', 'Configuración', 'configuracion', 'ajustes']]],
+  ['Dashboard', 'inicio', [['/', 'Dashboard', 'panel']]],
+  ['Ventas', 'recibo', [
+    ['/ventas', 'Ventas por confirmar', 'ventas_registrar'],
+    ['/pedidos', 'Pedidos bajo encargo', 'pedidos']]],
+  ['Inventario', 'caja', [
+    ['/consignacion', 'Consignación', 'consignacion'],
+    ['/consignacion?tab=entregas', 'Entregas a tiendas', 'consignacion'],
+    ['/consignacion?tab=productos', 'Productos', 'consignacion'],
+    ['/mi-consignacion', 'Mi consignación', 'mi_consignacion'],
+    ['/mi-tienda', 'Mi tienda', 'mi_tienda']]],
+  ['Compras', 'carrito', [['/compras', 'Compras', 'compras']]],
+  ['Finanzas y caja', 'billete', [
+    ['/libro', 'Libro diario', 'libro'],
+    ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos'],
+    ['/creditos', 'Créditos y bancos', 'creditos'],
+    ['/prestamos', 'Préstamos', 'libro'],
+    ['/cierre', 'Cierre de mes', 'cierre']]],
+  ['Cartera', 'tarjeta', [
+    ['/cartera', 'Seguimiento de ventas', 'cartera'],
+    ['/consignacion?tab=cartera', 'Cartera de tiendas', 'consignacion']]],
+  ['Clientes y proveedores', 'personas', [
+    ['/clientes', 'Clientes', 'clientes'],
+    ['/proveedores', 'Proveedores', 'proveedores']]],
+  ['Personal', 'nomina', [
+    ['/nomina', 'Nómina', 'nomina'],
+    ['/horas', 'Horas trabajadas', 'horas'],
+    ['/mis-horas', 'Mis horas', 'mis_horas'],
+    ['/mi-sueldo', 'Mi sueldo', 'mi_sueldo']]],
+  ['Informes', 'barras', [
+    ['/reportes', '¿A dónde se fue la plata?', 'reportes'],
+    ['/proyeccion', '¿Me alcanza la plata?', 'reportes'],
+    ['/consignacion/reportes', 'Reportes de consignación', 'consignacion']]],
+  ['Administración', 'candado', [
+    ['/configuracion/usuarios', 'Usuarios y permisos', 'admin'],
+    ['/historial', 'Historial de cambios', 'admin']]],
+  ['Configuración', 'ajustes', [['/configuracion', 'Configuración', 'configuracion']]],
 ];
-// Barra de abajo en el celular: las 4 primeras que la persona pueda ver, en este orden; lo demás va en "Más"
+const ICONO = { '/pedidos': 'caja', '/libro': 'libro', '/mi-consignacion': 'tienda', '/mi-tienda': 'tienda', '/mis-horas': 'reloj', '/mi-sueldo': 'billete' };
+// Barra de abajo en el celular: las 4 primeras que la persona pueda ver, en este orden; lo demás va en "Menú"
 const BARRA = ['/mi-consignacion', '/mi-tienda', '/mis-horas', '/mi-sueldo', '/', '/libro', '/pedidos', '/compras', '/ventas', '/cartera', '/clientes', '/alertas'];
 
 export default async function Sistema({ children }) {
@@ -54,7 +64,9 @@ export default async function Sistema({ children }) {
     exists (select 1 from consignatarios where usuario_id = $1 and activo) mi_consig,
     exists (select 1 from consig_empleados x join consignatarios c on c.id = x.consignatario_id where x.usuario_id = $1 and x.activo and c.activo) mi_tienda`, [ctx.usuario.id]);
   const ve = p => p === 'admin' ? ctx.esAdmin : p === 'mis_horas' ? misHoras : p === 'mi_sueldo' ? miSueldo : p === 'mi_consignacion' ? miConsig : p === 'mi_tienda' ? miTienda : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision')) || (p === 'consignacion' && (ctx.puede('consignacion_ver') || ctx.puede('consignacion_autorizar')));
-  const grupos = MENU.map(([t, its]) => [t, its.filter(([, , p]) => ve(p))]).filter(([, its]) => its.length);
+  // Quien solo puede ver una parte de un módulo la encuentra por su nombre, sin tener que desplegar nada
+  const modulos = MENU.map(([t, icono, subs]) => ({ t, icono, unica: subs.length === 1, subs: subs.filter(([, , p]) => ve(p)) }))
+    .filter(m => m.subs.length).map(m => (m.subs.length === 1 && !m.unica ? { ...m, t: m.subs[0][1], icono: ICONO[m.subs[0][0]] ?? m.icono, modulo: m.t } : m));
   const avisos = await alertasRapidas(ctx);
   const rojas = avisos.filter(a => a.nivel === 'rojo').length;
   let pendientes = 0;
@@ -62,15 +74,15 @@ export default async function Sistema({ children }) {
     pendientes = (await sql(`select count(*) n from ventas where empresa_id = any($1) and revision = 'pendiente'`, [ctx.empresasCon('revision')]))[0].n;
   }
   const contador = h => h === '/cartera' && pendientes ? pendientes : h === '/alertas' && avisos.length ? (rojas || avisos.length) : null;
-  const todas = grupos.flatMap(([, its]) => its);
-  const barra = BARRA.map(h => todas.find(x => x[0] === h)).filter(Boolean).slice(0, 4).map(([h, n, , i]) => [h, n.startsWith('¿Me') ? 'Plata' : /^Mis? /.test(n) ? n : n.split(' ')[0], i, contador(h)]);
+  const todas = [...modulos.flatMap(m => m.subs.map(([h, n]) => [h, n, m.modulo ?? m.t, ICONO[h] ?? m.icono])), ['/alertas', 'Alertas', 'Avisos', 'campana']];
+  const barra = BARRA.map(h => todas.find(x => x[0] === h)).filter(Boolean).slice(0, 4).map(([h, n, , i]) => [h, /^Mis? /.test(n) ? n : n.split(' ')[0], i, contador(h)]);
   const fechaHoy = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date());
   const iniciales = ctx.usuario.nombre.split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
   return (
     <div className="app">
       <Lateral avisos={rojas} barra={barra}>
         <div className="marca solo-escritorio"><span className="logo">G18</span><span>Gestión</span></div>
-        <Navegacion grupos={grupos.map(([t, its]) => [t, its.map(([h, n, , i]) => [h, n, contador(h), i])])} />
+        <Navegacion modulos={modulos.map(m => ({ t: m.t, icono: m.icono, subs: m.subs.map(([h, n]) => [h, n, contador(h)]) }))} />
         <div className="pie solo-celular">
           <Link href="/mi-cuenta" className="quien" title="Mi cuenta"><b>{ctx.usuario.nombre}</b><span>{ROLES[ctx.rol]?.t ?? ctx.rol} · Mi cuenta</span></Link>
           <form action={cerrarSesion}><button className="btn-salir">Cerrar sesión</button></form>
@@ -79,7 +91,7 @@ export default async function Sistema({ children }) {
       <div className="principal">
         <header className="superior no-imprimir">
           <SelectorEmpresa empresas={ctx.empresas} actual={ctx.empresa.id} />
-          <Buscador pantallas={todas.map(([h, n, , i]) => [h, n, i])} />
+          <Buscador pantallas={todas.map(([h, n, m, i]) => [h, n, i, m])} />
           <div className="superior-der solo-escritorio">
             <span className="fecha-hoy"><Icono n="calendario" />{fechaHoy}</span>
             <Link href="/alertas" className="boton-menu" aria-label={`Notificaciones${avisos.length ? `: ${avisos.length}` : ''}`}><Icono n="campana" />{avisos.length > 0 && <span className="contador">{rojas || avisos.length}</span>}</Link>
