@@ -1,3 +1,4 @@
+import { bodega, puedeVerInventario } from '@/lib/inventario';
 import Link from 'next/link';
 import { sql, uno } from '@/lib/db';
 import { requerir } from '@/lib/sesion';
@@ -63,11 +64,12 @@ export default async function Panel({ searchParams }) {
   // Una sola lectura: 12 meses hasta el final del período (y el período con el que se compara)
   const inicio = [`${+p.corte.slice(0, 4) - 1}-${p.corte.slice(5, 7)}-01`, p.antesDesde, p.desde].sort()[0];
   const mesAntes = masDias(mesInicio, -1).slice(0, 7);
-  const [serie, cxc, act, tiendas, conjunta, veTodas, saldo, bols, gastos, ped, avisos, libro, cartera] = await Promise.all([
+  const [serie, cxc, act, tiendas, enBodega, conjunta, veTodas, saldo, bols, gastos, ped, avisos, libro, cartera] = await Promise.all([
     serieDiaria(e, inicio, p.corte),
     porCobrar(e),
     verLibro ? actividad(e) : null,
     mercanciaEnTiendas(e),
+    puedeVerInventario(ctx) ? bodega(e) : [],
     metaConjunta(mesInicio),
     veTodasLasEmpresas(ctx, 'panel'),
     uno(`select coalesce(sum(case m.tipo when 'ingreso' then m.monto else -m.monto end), 0) saldo,
@@ -122,8 +124,11 @@ export default async function Panel({ searchParams }) {
   const verClientes = ctx.puede('cartera') || ctx.puede('revision');
   const vencidas = cartera.filter(x => x.dias > 0).sort((x, y) => y.dias - x.dias || y.monto - x.monto);
   // Inventario en tiendas
-  const deEstado = k => tiendas.productos.filter(x => x.estado === k);
-  const faltantes = [...deEstado('agotado'), ...deEstado('pocas').sort((x, y) => x.disponible / x.entregado - y.disponible / y.entregado)];
+  // Con la bodega ya contada, el gráfico es de la bodega; mientras tanto, de lo que está en tiendas
+  const contados = enBodega.filter(x => x.activo && x.estado !== 'sin'), hayBodega = contados.length > 0;
+  const surtido = hayBodega ? contados : tiendas.productos;
+  const deEstado = k => surtido.filter(x => x.estado === k);
+  const faltantes = [...deEstado('agotado'), ...deEstado('pocas').sort((x, y) => (hayBodega ? x.existencias - y.existencias : x.disponible / x.entregado - y.disponible / y.entregado))];
   // Ventas: el mes en curso contra el anterior, solo si el anterior está completo
   const notaMeses = `Lo vendido cada mes, se haya cobrado o no${libro.desde && !libro.desde.endsWith('-01') && barras.mes.some(m => libro.desde.startsWith(m.k)) ? `. El Libro diario empezó el ${corta(libro.desde)}, así que ese mes está incompleto` : ''}`;
 
@@ -197,15 +202,15 @@ export default async function Panel({ searchParams }) {
           </>}
         </section>
         <section className="caja">
-          <Cab icono="caja" titulo="Inventario">En tiendas a consignación: {tiendas.unidades} {tiendas.unidades === 1 ? 'unidad' : 'unidades'} · {cop(tiendas.valor)}</Cab>
-          {tiendas.productos.length === 0 ? <p className="vacio">No hay mercancía en tiendas.</p> : <>
-            <Anillo centro={tiendas.productos.length === 1 ? 'producto' : 'productos'}
+          <Cab icono="caja" titulo="Inventario">{hayBodega && <>En la bodega: {contados.reduce((s, x) => s + x.existencias, 0)} unidades{ctx.puede('inventario_costos') && ` · ${cop(contados.reduce((s, x) => s + Number(x.valor), 0))} a costo`} · <Link href="/inventario">Ver todo</Link><br /></>}En tiendas a consignación: {tiendas.unidades} {tiendas.unidades === 1 ? 'unidad' : 'unidades'} · {cop(tiendas.valor)}</Cab>
+          {surtido.length === 0 ? <p className="vacio">No hay mercancía en tiendas.</p> : <>
+            <Anillo centro={surtido.length === 1 ? 'producto' : 'productos'}
               partes={[['disponible', 'Disponibles', 'var(--serie-3)'], ['pocas', 'Quedan pocas', 'var(--ambar)'], ['agotado', 'Agotados', 'var(--rojo)']].map(([k, t, c]) => ({ t, c, v: deEstado(k).length }))} />
             {faltantes.length > 0 ? <><h3 className="sub-graf">Alertas</h3>
-              <ul className="actividad">{faltantes.slice(0, 4).map((x, i) => <li key={i}><span className={`punto ${x.estado}`} aria-hidden="true" /><span className="tx">{x.nombre}<small>{x.estado === 'agotado' ? 'Sin unidades en la tienda' : 'Queda la tercera parte o menos'}</small></span><b>{x.disponible} de {x.entregado}</b></li>)}</ul>
+              <ul className="actividad">{faltantes.slice(0, 4).map((x, i) => <li key={i}><span className={`punto ${x.estado}`} aria-hidden="true" />{hayBodega ? <><span className="tx"><Link href={`/inventario/${x.id}`}>{x.descripcion}</Link><small>{x.estado === 'agotado' ? 'Sin unidades en la bodega' : `Avisar con ${x.minimo}`}</small></span><b>{x.existencias}</b></> : <><span className="tx">{x.nombre}<small>{x.estado === 'agotado' ? 'Sin unidades en la tienda' : 'Queda la tercera parte o menos'}</small></span><b>{x.disponible} de {x.entregado}</b></>}</li>)}</ul>
               {faltantes.length > 4 && <p className="muted">Y {faltantes.length - 4} más.</p>}</> : <p className="muted">Ningún producto agotado ni por agotarse.</p>}
           </>}
-          <p className="nota-graf"><Icono n="alerta" /><span>Tu bodega todavía no tiene inventario registrado. Sus existencias y alertas saldrán aquí en la fase de Inventario.</span></p>
+          {!hayBodega && puedeVerInventario(ctx) && <p className="nota-graf"><Icono n="alerta" /><span>La bodega de {ctx.empresa.nombre} todavía no se ha contado.{ctx.puede('inventario') && <> <Link href="/inventario?tab=contar">Contarla ahora</Link></>}</span></p>}
         </section>
       </div>
 

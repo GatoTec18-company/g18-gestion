@@ -3,6 +3,7 @@ import { transaccion } from '@/lib/db';
 import { fechaValida, monto, texto } from '@/lib/entrada';
 import { hoy } from '@/lib/fechas';
 import { guardarComprobante } from '@/lib/comprobantes';
+import { guardarDatosProducto } from '@/lib/productos';
 import { calcularLiquidacion, numeroDoc, revisarCierre, TIPOS_DOC, ventasPorLiquidar } from '@/lib/consignacion';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -33,38 +34,11 @@ async function registro(q, ctx, tabla, id, permiso, nombre) {
 
 export const guardarProducto = accion('consignacion', async (ctx, fd) => {
   const id = texto(fd.get('id'));
-  const descripcion = corto(fd.get('descripcion'), 160);
-  exigir(descripcion, 'Escribe la descripción del producto.');
-  const costo = texto(fd.get('costo_ref')) ? monto(fd.get('costo_ref')) : null;
-  const precio = texto(fd.get('precio_ref')) ? monto(fd.get('precio_ref')) : null;
-  exigir((costo === null || costo >= 0) && (precio === null || precio >= 0), 'Los valores no pueden ser negativos.');
-  let codigo = corto(fd.get('codigo'), 30)?.toUpperCase() ?? null;
-  let msg;
-  await transaccion(async q => {
-    const datos = [descripcion, corto(fd.get('referencia'), 120), costo, precio, fd.get('maneja_serial') === 'on'];
-    if (id) {
-      const p = await registro(q, ctx, 'productos', id, 'consignacion', 'Producto');
-      exigir(codigo, 'El código no puede quedar vacío.');
-      // Si ya se entregó, no se puede cambiar si maneja serial (las entregas quedaron hechas de una forma)
-      if (p.maneja_serial !== datos[4]) {
-        const [usado] = await q('select 1 from consig_entrega_lineas where producto_id = $1 limit 1', [id]);
-        exigir(!usado, 'Este producto ya tiene entregas: no se puede cambiar si maneja serial.');
-      }
-      await q(`update productos set codigo = $2, descripcion = $3, referencia = $4, costo_ref = $5, precio_ref = $6, maneja_serial = $7, activo = $8 where id = $1`,
-        [id, codigo, ...datos, fd.get('activo') === 'on']);
-      msg = `Producto ${codigo} actualizado.`;
-    } else {
-      const empresa = empresaElegida(fd, ctx, 'consignacion');
-      if (!codigo) codigo = `P-${String((await q(`select siguiente_numero($1, 'consig_producto') n`, [empresa]))[0].n).padStart(4, '0')}`;
-      await q(`insert into productos (empresa_id, codigo, descripcion, referencia, costo_ref, precio_ref, maneja_serial) values ($1,$2,$3,$4,$5,$6,$7)`,
-        [empresa, codigo, ...datos]);
-      msg = `Producto ${codigo} creado.`;
-    }
-  }, ctx.usuario.id).catch(e => {
-    if (String(e.message).includes('productos_codigo_uq')) throw new Aviso(`Ya existe un producto con el código ${codigo}.`);
-    throw e;
-  });
-  return { ok: true, mensaje: msg };
+  const r = await transaccion(async q => guardarDatosProducto(q, fd, {
+    producto: id ? await registro(q, ctx, 'productos', id, 'consignacion', 'Producto') : null,
+    empresa: id ? null : empresaElegida(fd, ctx, 'consignacion'), conCosto: true,
+  }), ctx.usuario.id);
+  return { ok: true, mensaje: `Producto ${r.codigo} ${id ? 'actualizado' : 'creado'}.` };
 });
 
 // ───────── Consignatarios (ligados a un tercero: NIT, teléfono, correo, dirección) ─────────

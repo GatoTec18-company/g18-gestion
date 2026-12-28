@@ -36,6 +36,9 @@ export async function GET(req) {
   buscar(5, 'Libro diario', ctx.puede('libro'), `select m.id, m.fecha, m.tipo, m.monto, m.concepto, t.nombre tercero from movimientos m left join terceros t on t.id = m.tercero_id
     where m.empresa_id = any($1) and (${con(['m.concepto', 't.nombre'])} or m.monto = $3) order by m.fecha desc, m.creado_en desc limit 6`, [[ctx.empresaId], patron, monto],
     x => ({ href: `/libro/movimiento/${x.id}`, icono: 'libro', texto: x.concepto, detalle: `${x.tipo === 'ingreso' ? '+' : '−'}${cop(x.monto)} · ${fecha(x.fecha)}` }));
+  buscar(6, 'Inventario', ctx.puede('inventario') || ctx.puede('inventario_ver'), `select p.id, p.codigo, p.descripcion, i.existencias, i.contado_en from productos p left join inventario i on i.producto_id = p.id and i.empresa_id = $1
+    where p.activo and (${con(['p.codigo', 'p.descripcion', 'p.referencia'])} or exists (select 1 from inv_seriales s where s.producto_id = p.id and s.empresa_id = $1 and s.disponible and lower(s.serial) like $2)) order by p.descripcion limit 5`, [ctx.empresaId, patron],
+    x => ({ href: `/inventario/${x.id}`, icono: 'caja', texto: x.descripcion, detalle: `${x.codigo} · ${x.contado_en ? `${x.existencias} en la bodega` : 'sin contar'}` }));
   await Promise.all(tareas);
   return Response.json({ grupos: grupos.sort((a, b) => a.orden - b.orden) }, { headers: { 'Cache-Control': 'no-store' } });
 }

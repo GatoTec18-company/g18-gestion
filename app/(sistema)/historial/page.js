@@ -8,7 +8,7 @@ import { Encabezado, Vacio } from '@/components/ui/Comunes';
 const TABLAS = {
   movimientos: 'Libro diario', ventas: 'Venta', venta_pagos: 'Pago de venta', cobros: 'Pago de entidad', pedidos: 'Pedido',
   pedido_items: 'Producto de pedido', pedido_abonos: 'Abono de pedido', facturas_proveedor: 'Factura de proveedor', terceros: 'Cliente / proveedor',
-  gastos_fijos: 'Gasto fijo', cuadres_caja: 'Cuadre de caja', creditos: 'Crédito', credito_cargos: 'Cargo a crédito', cierres_mes: 'Cierre de mes', registro_horas: 'Horas trabajadas', personal_horas: 'Personal', personal_sueldos: 'Sueldo de nómina', consignatarios: 'Tienda en consignación', consig_empleados: 'Empleado de tienda', productos: 'Producto (catálogo)', consig_entregas: 'Entrega en consignación', consig_entrega_lineas: 'Línea de entrega', consig_ventas: 'Reporte de venta (consignación)', consig_venta_lineas: 'Línea de reporte de venta', consig_devoluciones: 'Devolución de consignación', consig_devolucion_lineas: 'Línea de devolución', consig_conciliaciones: 'Conciliación de inventario', consig_conciliacion_lineas: 'Línea de conciliación', consig_liquidaciones: 'Liquidación de consignación', consig_recaudos: 'Pago de consignación', consig_aplicaciones: 'Pago aplicado a liquidación', consig_cierres: 'Cierre de consignación',
+  gastos_fijos: 'Gasto fijo', cuadres_caja: 'Cuadre de caja', creditos: 'Crédito', credito_cargos: 'Cargo a crédito', cierres_mes: 'Cierre de mes', registro_horas: 'Horas trabajadas', personal_horas: 'Personal', personal_sueldos: 'Sueldo de nómina', consignatarios: 'Tienda en consignación', consig_empleados: 'Empleado de tienda', productos: 'Producto (catálogo)', inventario: 'Mínimo de inventario', inv_conteos: 'Conteo de bodega', consig_entregas: 'Entrega en consignación', consig_entrega_lineas: 'Línea de entrega', consig_ventas: 'Reporte de venta (consignación)', consig_venta_lineas: 'Línea de reporte de venta', consig_devoluciones: 'Devolución de consignación', consig_devolucion_lineas: 'Línea de devolución', consig_conciliaciones: 'Conciliación de inventario', consig_conciliacion_lineas: 'Línea de conciliación', consig_liquidaciones: 'Liquidación de consignación', consig_recaudos: 'Pago de consignación', consig_aplicaciones: 'Pago aplicado a liquidación', consig_cierres: 'Cierre de consignación',
   prestamos_empresas: 'Préstamo entre empresas', compras: 'Compra en línea', por_cobrar: 'Nos deben', por_cobrar_pagos: 'Pago de lo que nos deben',
 };
 const ACCION = { INSERT: ['Creó', 'pos'], UPDATE: ['Cambió', ''], DELETE: ['Anuló / borró', 'neg'] };
@@ -17,7 +17,7 @@ const CAMPOS = {
   fecha_estimada: 'entrega estimada', fecha_estimada_pago: 'pago estimado', cuenta_id: 'cuenta', bolsillo_id: 'bolsillo', categoria_id: 'categoría',
   tercero_id: 'proveedor', nombre: 'nombre', telefono: 'teléfono', documento: 'cédula', precio_venta: 'precio', cantidad: 'cantidad',
   revision: 'revisión', aplicado_en_factura: 'aplicada en factura', saldo_contado: 'contado', monto_previsto: 'previsto', cuota: 'cuota',
-  observaciones: 'observaciones', descripcion: 'descripción', fecha_vencimiento: 'vence', saldo_inicial: 'saldo inicial',
+  observaciones: 'observaciones', descripcion: 'descripción', fecha_vencimiento: 'vence', saldo_inicial: 'saldo inicial', minimo: 'avisar con',
 };
 const IGNORAR = new Set(['id', 'creado_en', 'actualizado_en', 'empresa_id', 'creado_por', 'registrado_por', 'hecho_por', 'diferencia']);
 const POR_PAGINA = 100;

@@ -4,6 +4,7 @@ import { mesActual } from '@/lib/fechas';
 import { flujoPorMes, GRUPOS } from '@/lib/reportes';
 import { resumenMes } from '@/lib/resumenMes';
 import { mesVecino } from '@/lib/formato';
+import { bodega, ESTADO_BODEGA } from '@/lib/inventario';
 import { leerFiltros, REPORTES, totales } from '@/lib/consignacionReportes';
 
 export const dynamic = 'force-dynamic';
@@ -23,6 +24,13 @@ function csv(secciones) {
 }
 
 const TIPOS = {
+  async inventario(ctx) {
+    const costos = ctx.puede('inventario_costos');
+    return { permiso: ctx.puede('inventario') ? 'inventario' : 'inventario_ver', nombre: 'inventario', secciones: [{ columnas: [
+      ['Código', p => `\t${p.codigo}`], ['Descripción', 'descripcion'], ['Referencia', 'referencia'], ['Estado', p => ESTADO_BODEGA[p.estado][0]], ['Hay en la bodega', p => (p.estado === 'sin' ? null : p.existencias)],
+      ['Avisar con', 'minimo'], ['En tiendas', 'en_tiendas'], ...(costos ? [['Costo por unidad', p => p.costo ?? (p.falta_costo ? null : p.costo_ref)], ['Valor a costo', p => Number(p.valor)]] : []),
+      ['Precio de venta', 'precio_ref'], ['Seriales', p => (p.seriales ?? []).join(', ')]], filas: (await bodega(ctx.empresaId)).filter(p => p.activo) }] };
+  },
   async libro(ctx, mes) {
     const filas = await sql(`select m.fecha, m.tipo, m.clase, c.nombre cuenta, m.concepto, b.codigo bolsillo, cg.nombre categoria,
         t.nombre tercero, g.concepto gasto_fijo, cr.entidad credito, p.numero pedido, m.monto
