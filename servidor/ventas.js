@@ -4,10 +4,9 @@ import { transaccion, uno } from '@/lib/db';
 import { clienteId, fechaValida, monto, texto } from '@/lib/entrada';
 import { hoy } from '@/lib/fechas';
 import { cop } from '@/lib/formato';
-import { anularDocumento } from '@/lib/inventarioMov';
 import { numeroVenta } from '@/lib/ventasProductos';
 import { accion, deLaEmpresa, empresaPermitida, exigir } from './comun';
-import { corto, guardarVendidos, leerRenglones, uuid } from './renglones';
+import { corto, deshacer, guardarVendidos, leerRenglones, nombreProductos, sinDevoluciones, uuid } from './renglones';
 
 // Empleado ligado al usuario (se crea la primera vez que registra una venta)
 async function empleadoDelUsuario(q, ctx, empresa) {
@@ -70,7 +69,7 @@ export const vender = accion('ventas_registrar', async (ctx, fd) => {
                            on conflict (empresa_id, nombre) do update set activo = true returning id`, [empresa, nombre]))[0].id;
     }
     const aprobada = alContado || ctx.puede('revision');
-    const producto = lineas.map(l => `${l.cantidad > 1 ? `${l.cantidad} × ` : ''}${l.p.descripcion}${l.seriales ? ` (${l.seriales.join(', ')})` : ''}`).join(' + ').slice(0, 300);
+    const producto = nombreProductos(lineas);
     const [{ n }] = await q('select siguiente_numero($1, $2) n', [empresa, 'venta']);
     const [v] = await q(`insert into ventas (empresa_id, fecha, numero_factura, vendedor_id, cliente_id, total, observaciones, producto, registrado_por, revision, revisado_por, revisado_en, numero, al_contado, envio)
                          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning id`,
@@ -83,13 +82,6 @@ export const vender = accion('ventas_registrar', async (ctx, fd) => {
   }, ctx.usuario.id);
   redirect(`/ventas/${id}?nueva=1`);
 });
-
-// Devuelve los productos a la bodega y, si la empresa lleva la caja venta por venta, quita lo que esa venta había sumado
-async function deshacer(q, venta, motivo, usuario) {
-  const [d] = await q('select * from inv_documentos where venta_id = $1 and anulado_en is null for update', [venta]);
-  await q(`delete from movimientos where venta_pago_id in (select id from venta_pagos where venta_id = $1 and forma not in ('financiada', 'credito_directo'))`, [venta]);
-  return d ? anularDocumento(q, d, motivo, usuario) : null;
-}
 
 // Venta registrada por error. Queda en la lista como anulada; no se borra.
 export const anularVenta = accion(null, async (ctx, fd) => {
@@ -105,6 +97,7 @@ export const anularVenta = accion(null, async (ctx, fd) => {
     exigir(v.revision !== 'rechazada', 'Esa venta ya está anulada o rechazada.');
     const [cobrada] = await q('select 1 from cobros c join venta_pagos vp on vp.id = c.venta_pago_id where vp.venta_id = $1 limit 1', [id]);
     exigir(!cobrada, 'La entidad ya pagó esta venta. Primero quita ese pago en Seguimiento de ventas.');
+    await sinDevoluciones(q, id);
     n = numeroVenta(v.numero);
     // El número de factura queda libre para registrarla bien
     await q(`update ventas set revision = 'rechazada', anulada_en = now(), anulada_por = $2, nota_revision = $3, numero_factura = null where id = $1`,
@@ -169,6 +162,7 @@ export const revisarVenta = accion('revision', async (ctx, fd) => {
     exigir(!v.anulada_en, 'Esa venta está anulada.');
     // Al rechazarla, sus productos volvieron a la bodega: para revivirla hay que registrarla de nuevo
     exigir(!(v.numero && v.revision === 'rechazada'), 'Esa venta fue rechazada y sus productos volvieron a la bodega. Regístrala de nuevo en Vender.');
+    if (decision === 'rechazada') await sinDevoluciones(q, id);
     await q(`update ventas set revision = $2, revisado_por = $3, revisado_en = now(), nota_revision = $4 where id = $1`,
       [id, decision, ctx.usuario.id, nota]);
     // Rechazada: lo que se había descontado de la bodega vuelve
@@ -188,12 +182,12 @@ export const editarVenta = accion('ventas_registrar', async (ctx, fd) => {
   exigir(texto(fd.get('producto')), 'Escribe el producto.');
   await transaccion(async q => {
     const [v] = await q(`select v.empresa_id, v.registrado_por, v.revision, v.numero, v.fecha, v.producto, vp.monto, vp.id vp_id, vp.forma,
-                           vp.recibido_previo + coalesce((select sum(monto) from cobros where venta_pago_id = vp.id), 0) recibido
+                           vp.recibido_previo + vp.devuelto + coalesce((select sum(monto) from cobros where venta_pago_id = vp.id), 0) recibido
                          from ventas v join venta_pagos vp on vp.venta_id = v.id where v.id = $1 and vp.forma in ('financiada', 'credito_directo') limit 1`, [id]);
     exigir(v && [...ctx.empresasCon('ventas_registrar'), ...ctx.empresasCon('revision')].includes(v.empresa_id), 'Venta no encontrada.');
     exigir(ctx.empresasCon('revision').includes(v.empresa_id) || (v.registrado_por === ctx.usuario.id && v.revision === 'pendiente'),
       'Solo puedes corregir tus ventas mientras están por confirmar.');
-    exigir(total + 0.5 >= Number(v.recibido), `Ya se recibieron ${Number(v.recibido).toLocaleString('es-CO')}: el valor no puede ser menor.`);
+    exigir(total + 0.5 >= Number(v.recibido), `Ya se recibieron o devolvieron ${Number(v.recibido).toLocaleString('es-CO')}: el valor no puede ser menor.`);
     if (v.numero) {   // venta con productos: solo se corrigen la factura y los datos de la entidad
       exigir(Math.abs(total - Number(v.monto)) < 0.5 && fd.get('fecha') === v.fecha && texto(fd.get('producto')) === v.producto,
         'Esta venta tiene sus productos registrados. Para cambiar el valor, la fecha o los productos, anúlala y regístrala de nuevo.');

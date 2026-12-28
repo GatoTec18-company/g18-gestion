@@ -12,7 +12,7 @@ import Acciones from '@/components/ui/Acciones';
 import FormAccion from '@/components/formularios/FormAccion';
 import { anularDocumentoInventario } from '@/servidor/inventario';
 
-const NOMBRE = { entrada: 'Entrada de mercancía', traslado: 'Traslado entre empresas', ajuste: 'Daño o pérdida', venta: 'Productos vendidos' };
+const NOMBRE = { entrada: 'Entrada de mercancía', traslado: 'Traslado entre empresas', ajuste: 'Daño o pérdida', venta: 'Productos vendidos', devolucion: 'Devolución de un cliente' };
 
 export default async function Documento({ params, searchParams }) {
   const ctx = await contexto(searchParams), { id } = await params;
@@ -27,10 +27,11 @@ export default async function Documento({ params, searchParams }) {
     where m.documento_id = $1 and m.tipo not in ('anulacion', 'traslado_entra') order by m.id`, [id]);
   const deVenta = d.venta_id ? await uno('select numero from ventas where id = $1', [d.venta_id]) : null;
   const compra = d.tipo === 'entrada' ? await uno('select id, numero_compra from facturas_proveedor where documento_id = $1', [id]) : null;
-  const anula = !compra && !d.anulado_en && !deVenta?.numero && mias.includes(d.empresa_id) && (!d.destino_id || mias.includes(d.destino_id));
+  const devolucion = d.tipo === 'devolucion' ? await uno('select id from venta_devoluciones where documento_id = $1', [id]) : null;
+  const anula = !compra && !devolucion && !d.anulado_en && !deVenta?.numero && mias.includes(d.empresa_id) && (!d.destino_id || mias.includes(d.destino_id));
   return <>
     <Encabezado titulo={`${NOMBRE[d.tipo]} ${numeroInv(d)}`} sub={`${d.destino ? `De ${d.empresa} a ${d.destino}` : `Bodega de ${d.empresa}`} · ${fechaHora(d.creado_en)}`}><Acciones /></Encabezado>
-    <p className="no-imprimir"><Link className="btn-sec btn-link" href="/inventario">← Inventario</Link> <Link className="btn-sec btn-link" href={d.tipo === 'venta' ? `/ventas/productos?dia=${d.fecha}` : `/inventario/nuevo?tipo=${d.tipo}`}>Registrar otro</Link></p>
+    <p className="no-imprimir"><Link className="btn-sec btn-link" href="/inventario">← Inventario</Link> <Link className="btn-sec btn-link" href={devolucion ? `/ventas/devolucion/${devolucion.id}` : d.tipo === 'venta' ? `/ventas/productos?dia=${d.fecha}` : `/inventario/nuevo?tipo=${d.tipo}`}>{devolucion ? 'Ver la devolución' : 'Registrar otro'}</Link></p>
     {ctx.sp.nuevo && !d.anulado_en && <p className="aviso ok">Listo: las existencias ya están al día.</p>}
     {d.anulado_en && <p className="aviso error">Anulado por {d.anulo ?? '—'} el {fechaHora(d.anulado_en)}: {d.motivo_anulacion}</p>}
     <section className="caja"><h2>Productos</h2>

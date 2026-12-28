@@ -4,6 +4,8 @@ import { sql, uno } from '@/lib/db';
 import { hoy } from '@/lib/fechas';
 import { cop, fecha, fechaHora, num } from '@/lib/formato';
 import { contexto } from '@/lib/sesion';
+import { devolucionesDeVenta, puedeDevolver } from '@/lib/devoluciones';
+import { ATRASADA, atiendeGarantias, ESTADOS, numeroGarantia } from '@/lib/garantias';
 import { FORMA_PAGO, LINEAS, numeroVenta } from '@/lib/ventasProductos';
 import { enlaceWhatsApp } from '@/lib/whatsapp';
 import Acciones from '@/components/ui/Acciones';
@@ -24,11 +26,14 @@ export default async function Venta({ params, searchParams }) {
   if (!v || !(puede('ventas_ver_todas') || puede('revision') || puede('cartera') || (puede('ventas_registrar') && v.registrado_por === ctx.usuario.id))) notFound();
   const pagos = await sql(`select vp.forma, vp.monto, vp.referencia, c.nombre cuenta, ef.nombre entidad, exists (select 1 from cobros where venta_pago_id = vp.id) cobrado from venta_pagos vp
     left join cuentas c on c.id = vp.cuenta_id left join entidades_financiacion ef on ef.id = vp.entidad_id where vp.venta_id = $1 order by vp.entidad_id nulls first, vp.monto desc`, [id]);
+  const [devs, garantias] = await Promise.all([devolucionesDeVenta(id), sql(`select g.id, g.numero, g.producto, g.estado, ${ATRASADA('$2')} atrasada from garantias g where g.venta_id = $1 order by g.numero`, [id, hoy()])]);
+  const propias = devs.filter(d => d.venta_id === id), origen = devs.find(d => d.cambio_id === id), devuelto = propias.reduce((s, d) => s + d.total, 0);
   const lineas = v.lineas ?? [{ descripcion: v.producto ?? 'Venta', cantidad: 1, precio: Number(v.total) }];
   const numero = v.numero ? numeroVenta(v.numero) : v.numero_factura ?? '—', cayo = v.revision === 'rechazada';
   const medio = p => (p.entidad ?? `${FORMA_PAGO[p.forma]}${p.forma !== 'efectivo' && p.cuenta ? ` (${p.cuenta})` : ''}`);
   const costos = puede('inventario_costos') && v.lista && v.lineas, costo = costos && v.lineas.every(l => l.costo_total > 0) ? v.lineas.reduce((s, l) => s + l.costo_total, 0) : null;
-  const anula = v.numero && !cayo && !pagos.some(p => p.cobrado) && (puede('revision') || (puede('ventas_registrar') && v.registrado_por === ctx.usuario.id && v.dia_creada === hoy() && (v.al_contado || v.revision === 'pendiente')));
+  const devuelve = v.revision === 'aprobada' && v.lista && puedeDevolver(ctx, v) && devuelto < v.total, garantiza = !cayo && atiendeGarantias(ctx).includes(v.empresa_id);
+  const anula = v.numero && !cayo && !devs.length && !pagos.some(p => p.cobrado) && (puede('revision') || (puede('ventas_registrar') && v.registrado_por === ctx.usuario.id && v.dia_creada === hoy() && (v.al_contado || v.revision === 'pendiente')));
   const texto = [`*${v.empresa}* — Recibo de venta ${numero}`, `Fecha: ${fecha(v.fecha)}`, v.cliente && `Cliente: ${v.cliente}`, '',
     ...lineas.map(l => `${num(l.cantidad)} × ${l.descripcion}${l.seriales ? ` (serial ${l.seriales.join(', ')})` : ''}: ${cop(l.cantidad * l.precio)}`), '', `*Total: ${cop(v.total)}*`,
     `Pago: ${pagos.map(p => `${medio(p)}${pagos.length > 1 ? ` ${cop(p.monto)}` : ''}`).join(' + ')}`, v.observaciones, v.pie_recibo || '¡Gracias por su compra!', v.tel_empresa && `Tel. ${v.tel_empresa}`]
@@ -39,7 +44,12 @@ export default async function Venta({ params, searchParams }) {
       {puede('ventas_registrar') && <Link href="/ventas/nueva" className="btn btn-link">Vender otra vez</Link>}
       {!cayo && <a className="btn btn-link btn-wa" href={enlaceWhatsApp(v.telefono, texto)} target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a>}
       <Acciones />
+      {devuelve && <Link href={`/ventas/${v.id}/devolver`} className="btn-sec btn-link">Cambio o devolución</Link>}
+      {garantiza && <Link href={`/garantias/nueva?venta=${v.id}`} className="btn-sec btn-link">Recibir garantía</Link>}
     </div>
+    {origen && <p className="aviso no-imprimir">Esta venta salió del cambio <Link href={`/ventas/devolucion/${origen.id}`}>{origen.doc}</Link> de la venta {origen.venta_numero ? numeroVenta(origen.venta_numero) : origen.numero_factura}.</p>}
+    {propias.map(d => <p key={d.id} className="aviso no-imprimir"><Link href={`/ventas/devolucion/${d.id}`}>{d.cambio_id ? 'Cambio' : 'Devolución'} {d.doc}</Link> del {fecha(d.fecha)}: devolvió {d.productos} por {cop(d.total)}{d.cambio_id ? ` y se llevó la venta ${numeroVenta(d.cambio_numero)}` : ''}.</p>)}
+    {garantias.map(g => <p key={g.id} className="aviso no-imprimir"><Link href={`/garantias/${g.id}`}>Garantía {numeroGarantia(g.numero)}</Link> de {g.producto}: {ESTADOS[g.estado][0].toLowerCase()}{g.atrasada ? ' (atrasada)' : ''}.</p>)}
     {ctx.sp.nueva && !cayo && <p className="aviso ok no-imprimir">Venta {numero} guardada.{v.lineas?.some(l => !l.descontado) && ' Lo que no está contado en la bodega se vendió, pero no se descontó.'}{!v.al_contado && v.revision === 'pendiente' && ' Falta que el administrador la confirme.'}</p>}
     {cayo && <p className="aviso error">{v.anulada_en ? `Venta anulada por ${v.anulo ?? '—'} el ${fechaHora(v.anulada_en)}` : 'Venta rechazada'}{v.nota_revision ? `: ${v.nota_revision}` : '.'}</p>}
     <article className="recibo">

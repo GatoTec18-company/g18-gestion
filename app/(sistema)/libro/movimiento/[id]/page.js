@@ -16,7 +16,7 @@ export default async function EditarMovimiento({ params, searchParams }) {
   const ctx = await requerir(searchParams, 'libro');
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const e = ctx.empresa.id;
-  const m = await uno(`select m.*, (select 1 from cierres_mes c where c.empresa_id = m.empresa_id and c.mes = date_trunc('month', m.fecha)::date) cerrado
+  const m = await uno(`select m.*, (select 1 from cierres_mes c where c.empresa_id = m.empresa_id and c.mes = date_trunc('month', m.fecha)::date) cerrado, (select id from venta_devoluciones where movimiento_id = m.id) devolucion
                        from movimientos m where m.id = $1 and m.empresa_id = $2`, [id, e]);
   if (!m) notFound();
   const [cuentas, bolsillos, categorias, proveedores, gastosFijos, creditos, adjuntos, historial, personas] = await Promise.all([
@@ -38,7 +38,7 @@ export default async function EditarMovimiento({ params, searchParams }) {
   ]);
   const volver = `/libro?mes=${String(m.fecha).slice(0, 7)}`;
   const egreso = m.tipo === 'egreso';
-  const bloqueado = m.cerrado || m.venta_pago_id || m.clase === 'prestamo';
+  const bloqueado = m.cerrado || m.venta_pago_id || m.devolucion || m.clase === 'prestamo';
 
   return (
     <>
@@ -52,6 +52,7 @@ export default async function EditarMovimiento({ params, searchParams }) {
       {bloqueado ? (
         <section className="caja"><p>{m.cerrado ? 'Este movimiento es de un mes ya cerrado: no se puede cambiar. Si es necesario, el administrador debe reabrir el mes en Cierre de mes.'
           : m.clase === 'prestamo' ? <>Este movimiento es de un préstamo: se corrige o anula desde <Link href="/prestamos">Préstamos</Link>.</>
+          : m.devolucion ? <>Esta plata se le devolvió a un cliente: se anula desde <Link href={`/ventas/devolucion/${m.devolucion}`}>la devolución</Link>.</>
           : 'Este movimiento viene de una venta: se corrige desde la venta.'}</p></section>
       ) : (
         <div className="dos">

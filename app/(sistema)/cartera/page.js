@@ -116,6 +116,7 @@ export default async function Seguimiento({ searchParams }) {
                   <span>Vendió: {v.vendedor ?? '—'} · venta {fecha(v.fecha_venta)}</span>
                   {v.referencia && <span>Ref. / aprobación: <b>{v.referencia}</b></span>}
                   <span>Pago estimado: {v.fecha_estimada_pago ? fecha(v.fecha_estimada_pago) : 'por confirmar'}</span>
+                  {v.monto - v.recibido - v.pendiente >= 1 && <span>Devuelto por el cliente: <b>{cop(v.monto - v.recibido - v.pendiente)}</b>{v.pendiente > 0 && !v.recibido && ` · faltan ${cop(v.pendiente)}`}</span>}
                   {v.recibido > 0 && <span>Recibido: <b>{cop(v.recibido)}</b>{v.fecha_pago_real && ` el ${fecha(v.fecha_pago_real)}`}{v.cuenta_pago && ` en ${v.cuenta_pago}`}{v.pendiente > 0 && ` · faltan ${cop(v.pendiente)}`}</span>}
                   {v.aplicado_en && <span>Aplicada en factura el {fecha(new Date(v.aplicado_en).toISOString())}</span>}
                   {v.nota_revision && <span className="muted">Nota: {v.nota_revision}</span>}

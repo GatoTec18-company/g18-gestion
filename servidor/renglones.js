@@ -2,7 +2,7 @@ import 'server-only';
 import { monto, texto } from '@/lib/entrada';
 import { hoy } from '@/lib/fechas';
 import { costoPromedio, leerSeriales } from '@/lib/inventario';
-import { apartar, meter, numeroInv, sacar } from '@/lib/inventarioMov';
+import { anularDocumento, apartar, meter, numeroInv, sacar } from '@/lib/inventarioMov';
 import { guardarDatosProducto } from '@/lib/productos';
 import { exigir } from './comun';
 
@@ -99,3 +99,17 @@ export async function guardarVendidos(q, ctx, { fecha, venta = null, nota = null
   }
   return { d, sin };
 }
+
+// Devuelve los productos a la bodega y, si la empresa lleva la caja venta por venta, quita lo que esa venta había sumado
+export async function deshacer(q, venta, motivo, usuario) {
+  const [d] = await q('select * from inv_documentos where venta_id = $1 and anulado_en is null for update', [venta]);
+  await q(`delete from movimientos where venta_pago_id in (select id from venta_pagos where venta_id = $1 and forma not in ('financiada', 'credito_directo'))`, [venta]);
+  return d ? anularDocumento(q, d, motivo, usuario) : null;
+}
+
+// Una venta con un cambio o una devolución encima no se anula: primero se anula esa devolución
+export async function sinDevoluciones(q, venta) {
+  const [r] = await q(`select d.numero, d.tipo, x.venta_id = $1 original from venta_devoluciones x join inv_documentos d on d.id = x.documento_id where (x.venta_id = $1 or x.cambio_id = $1) and x.anulada_en is null order by x.creado_en desc limit 1`, [venta]);
+  exigir(!r, r?.original ? `Esta venta tiene la devolución ${numeroInv(r)}. Anula primero la devolución.` : `Esta venta salió del cambio ${r && numeroInv(r)}. Anula el cambio y se anulan las dos cosas.`);
+}
+export const nombreProductos = lineas => lineas.map(l => `${l.cantidad > 1 ? `${l.cantidad} × ` : ''}${l.p.descripcion}${l.seriales ? ` (${l.seriales.join(', ')})` : ''}`).join(' + ').slice(0, 300);

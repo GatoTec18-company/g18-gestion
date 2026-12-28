@@ -168,6 +168,7 @@ export const anularDocumentoInventario = accion('inventario', async (ctx, fd) =>
     exigir(d && mias.includes(d.empresa_id) && (!d.destino_id || mias.includes(d.destino_id)), 'Documento no encontrado.');
     await sinVentaCompleta(q, d);
     await sinCompraProveedor(q, d);
+    exigir(d.tipo !== 'devolucion', 'Es la devolución de un cliente: se anula desde la venta.');
     r = await anularDocumento(q, d, motivo, ctx.usuario.id);
   }, ctx.usuario.id);
   return { ok: true, mensaje: `${r.doc} anulado: las existencias volvieron a como estaban.${r.aviso}` };

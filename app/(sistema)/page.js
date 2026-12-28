@@ -147,6 +147,7 @@ export default async function Panel({ searchParams }) {
   const conCosto = [...serie.eventos, ...serie.mostrador].filter(v => v.costo !== null && v.fecha >= p.desde && v.fecha <= p.corte).sort((x, y) => y.conCosto - x.conCosto).slice(0, 4);
   const top = vendidos.slice(0, 5), verCostoInv = ctx.puede('inventario_costos'), sinCostoInv = contados.filter(x => x.falta_costo).length;
   const aCosto = contados.reduce((s, x) => s + Number(x.valor), 0), aPrecio = contados.reduce((s, x) => s + x.existencias * Number(x.precio_ref ?? 0), 0), sinPrecio = contados.filter(x => x.existencias > 0 && !x.precio_ref).length;
+  const bruto = a.ventas + a.devuelto;                         // lo vendido antes de restar devoluciones
   const enlace = (periodo, f) => `/?periodo=${periodo}&fecha=${f}`;
 
   return (
@@ -161,7 +162,7 @@ export default async function Panel({ searchParams }) {
 
       <section className="kpis panel-kpis" aria-label="Indicadores financieros">
         <Indicador titulo="Ventas" que="Lo vendido en el período" icono="proyeccion" color="var(--marca-2)" valor={cop(a.ventas)}
-          medida={a.ventas > 0 ? [a.mostrador / a.ventas, `${pct(a.mostrador / a.ventas)} mostrador · ${pct(1 - a.mostrador / a.ventas)} financiadas, pedidos y tiendas`] : null}>
+          medida={bruto > 0 ? [a.mostrador / bruto, `${pct(a.mostrador / bruto)} mostrador · ${pct(1 - a.mostrador / bruto)} financiadas, pedidos y tiendas`] : null}>
           <Delta ahora={a.ventas} antes={b.ventas} contra={P.contra} parcial={parcial} /></Indicador>
         <Indicador titulo="Ingresos" que="Plata que ya entró" icono="billete" color="var(--serie-3)" valor={cop(a.ingresos)}
           medida={a.ingresos > 0 ? [a.banco / a.ingresos, `Cuentas ${cop(a.banco)} · Efectivo ${cop(a.efectivo)}`] : null}>
@@ -179,10 +180,10 @@ export default async function Panel({ searchParams }) {
       </section>
       <details className="caja como-se-calcula"><summary>¿Cómo se calcula cada cifra?</summary>
         <ul>
-          <li><b>Ventas:</b> mostrador {cop(a.mostrador)} + registradas {cop(a.financiada)} + pedidos entregados {cop(a.pedido)} + consignación {cop(a.consignacion)} = {cop(a.ventas)}.</li>
-          <li><b>Mostrador:</b> ingresos del Libro diario {cop(a.ingresos)} menos {cop(a.ingresos - a.mostrador)} de cobros y abonos que venían en esos totales, porque esa plata es de ventas que se cuentan aparte = {cop(a.mostrador)}.</li>
+          <li><b>Ventas:</b> mostrador {cop(a.mostrador)} + registradas {cop(a.financiada)} + pedidos entregados {cop(a.pedido)} + consignación {cop(a.consignacion)}{a.devuelto > 0 && <> − devuelto por clientes {cop(a.devuelto)}</>} = {cop(a.ventas)}.</li>
+          <li><b>Mostrador:</b> ingresos del Libro diario {cop(a.ingresos)} menos {cop(a.ingresos + a.cambio - a.mostrador)} de cobros y abonos que venían en esos totales, porque esa plata es de ventas que se cuentan aparte{a.cambio > 0 && <>, más {cop(a.cambio)} que se llevaron a cambio de productos devueltos</>} = {cop(a.mostrador)}.</li>
           <li><b>Ingresos:</b> todo lo que entró según el Libro diario, sea de ventas de hoy o de cobros. No incluye préstamos ni traslados.</li>
-          <li><b>Utilidad:</b> ventas menos lo que costó lo vendido y menos los gastos de operación. Solo aparece cuando se conoce el costo de al menos el 95 % de lo vendido. El costo sale de los pedidos, de las entregas a tiendas y de los productos de cada venta.</li>
+          <li><b>Utilidad:</b> ventas menos lo que costó lo vendido y menos los gastos de operación{a.reembolso > 0 && <> (sin contar los {cop(a.reembolso)} devueltos a clientes, que ya se restaron de las ventas)</>}. Solo aparece cuando se conoce el costo de al menos el 95 % de lo vendido. El costo sale de los pedidos, de las entregas a tiendas y de los productos de cada venta.</li>
         </ul>
         {a.sinLibro > 0 && <p className="aviso">Los productos vendidos que se anotaron suman {cop(a.sinLibro)} más que el total de mostrador del Libro diario de esos días. Esa parte no entra en la utilidad hasta que el total esté anotado.</p>}
         {a.sinUbicar > 0 && <p className="aviso error">Hay {cop(a.sinUbicar)} en cobros o abonos registrados que no se ven en el total del Libro diario de esos días. Puede que falte anotarlos o que hayan entrado a la otra empresa.</p>}
