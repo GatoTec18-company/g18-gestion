@@ -1,3 +1,4 @@
+import { anotaVendidos, veVendidos } from '@/lib/ventasProductos';
 import { bodega, puedeVerInventario } from '@/lib/inventario';
 import Link from 'next/link';
 import { sql, uno } from '@/lib/db';
@@ -9,7 +10,7 @@ import { Anillo, DistribucionGastos, VentasMensuales, VentasYFlujo } from '@/com
 import ListaAlertas from '@/components/ui/ListaAlertas';
 import { alertasRapidas } from '@/lib/alertas';
 import { metaConjunta, veTodasLasEmpresas } from '@/lib/metaConjunta';
-import { actividad, agrupar, detalleCartera, leerPeriodo, masDias, mercanciaEnTiendas, PERIODOS, porCobrar, serieDiaria, sumar } from '@/lib/tablero';
+import { actividad, agrupar, detalleCartera, leerPeriodo, masDias, masVendidos, mercanciaEnTiendas, perdidas, PERIODOS, porCobrar, serieDiaria, sumar } from '@/lib/tablero';
 
 const Cab = ({ icono, titulo, children }) => <div className="caja-cab"><span className="ico-caja"><Icono n={icono} /></span><div><h2>{titulo}</h2>{children && <p>{children}</p>}</div></div>;
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -64,7 +65,7 @@ export default async function Panel({ searchParams }) {
   // Una sola lectura: 12 meses hasta el final del período (y el período con el que se compara)
   const inicio = [`${+p.corte.slice(0, 4) - 1}-${p.corte.slice(5, 7)}-01`, p.antesDesde, p.desde].sort()[0];
   const mesAntes = masDias(mesInicio, -1).slice(0, 7);
-  const [serie, cxc, act, tiendas, enBodega, conjunta, veTodas, saldo, bols, gastos, ped, avisos, libro, cartera] = await Promise.all([
+  const [serie, cxc, act, tiendas, enBodega, conjunta, veTodas, saldo, bols, gastos, ped, avisos, libro, cartera, vendidos, perdido] = await Promise.all([
     serieDiaria(e, inicio, p.corte),
     porCobrar(e),
     verLibro ? actividad(e) : null,
@@ -93,6 +94,8 @@ export default async function Panel({ searchParams }) {
     alertasRapidas(ctx),
     uno(`select min(fecha) desde from movimientos where empresa_id = $1 and clase = 'operacion'`, [e]),
     detalleCartera(e),
+    masVendidos(e, p.desde, p.corte),
+    verCostos ? perdidas(e, p.desde, p.corte) : null,
   ]);
   const a = sumar(serie.dias, p.desde, p.corte), b = sumar(serie.dias, p.antesDesde, p.antesHasta);
   // Un período anterior a medias (la app empezó a usarse en la mitad) no sirve para comparar
@@ -134,14 +137,16 @@ export default async function Panel({ searchParams }) {
 
   // Actividad reciente
   const CLASE = { financiada: 'Registrada en seguimiento de ventas', pedido: 'Pedido entregado', consignacion: 'Vendido por la tienda' };
-  const puedeIr = h => (h.startsWith('/pedidos') ? ctx.puede('pedidos') : h.startsWith('/cartera') ? ctx.puede('cartera') || ctx.puede('revision') : ['consignacion', 'consignacion_ver', 'consignacion_autorizar'].some(ctx.puede));
+  const puedeIr = h => (h.startsWith('/pedidos') ? ctx.puede('pedidos') : h.startsWith('/ventas/productos') ? veVendidos(ctx) : h.startsWith('/cartera') ? ctx.puede('cartera') || ctx.puede('revision') : ['consignacion', 'consignacion_ver', 'consignacion_autorizar'].some(ctx.puede));
   const ultimasVentas = [
     ...serie.dias.slice(-60).filter(d => d.mostrador > 0).map(d => ({ fecha: d.fecha, texto: 'Ventas de mostrador', detalle: 'Total del día, sin cobros ni abonos', monto: d.mostrador })),
     ...serie.eventos.map(v => ({ fecha: v.fecha, texto: v.detalle, detalle: CLASE[v.clase], monto: v.monto, href: puedeIr(v.href) ? v.href : null })),
   ].sort((x, y) => (x.fecha < y.fecha ? 1 : x.fecha > y.fecha ? -1 : 0)).slice(0, 6);
   const delLibro = (m, signo) => ({ fecha: m.fecha, texto: m.concepto, detalle: [m.categoria, m.tercero, signo && m.cuenta, signo && m.clase !== 'operacion' && { traslado: 'Traslado', prestamo: 'Préstamo', ajuste: 'Ajuste', saldo_inicial: 'Saldo inicial' }[m.clase]].filter(Boolean).join(' · '),
     monto: m.monto, href: m.href ? (ctx.puede('proveedores') ? m.href : null) : `/libro/movimiento/${m.id}`, signo: signo ? (m.tipo === 'ingreso' ? 1 : -1) : 0 });
-  const conCosto = serie.eventos.filter(v => v.costo !== null && v.fecha >= p.desde && v.fecha <= p.corte).sort((x, y) => y.monto - x.monto).slice(0, 4);
+  const conCosto = [...serie.eventos, ...serie.mostrador].filter(v => v.costo !== null && v.fecha >= p.desde && v.fecha <= p.corte).sort((x, y) => y.conCosto - x.conCosto).slice(0, 4);
+  const top = vendidos.slice(0, 5), verCostoInv = ctx.puede('inventario_costos'), sinCostoInv = contados.filter(x => x.falta_costo).length;
+  const aCosto = contados.reduce((s, x) => s + Number(x.valor), 0), aPrecio = contados.reduce((s, x) => s + x.existencias * Number(x.precio_ref ?? 0), 0), sinPrecio = contados.filter(x => x.existencias > 0 && !x.precio_ref).length;
   const enlace = (periodo, f) => `/?periodo=${periodo}&fecha=${f}`;
 
   return (
@@ -177,8 +182,9 @@ export default async function Panel({ searchParams }) {
           <li><b>Ventas:</b> mostrador {cop(a.mostrador)} + registradas {cop(a.financiada)} + pedidos entregados {cop(a.pedido)} + consignación {cop(a.consignacion)} = {cop(a.ventas)}.</li>
           <li><b>Mostrador:</b> ingresos del Libro diario {cop(a.ingresos)} menos {cop(a.ingresos - a.mostrador)} de cobros y abonos que venían en esos totales, porque esa plata es de ventas que se cuentan aparte = {cop(a.mostrador)}.</li>
           <li><b>Ingresos:</b> todo lo que entró según el Libro diario, sea de ventas de hoy o de cobros. No incluye préstamos ni traslados.</li>
-          <li><b>Utilidad:</b> ventas menos lo que costó lo vendido y menos los gastos de operación. Solo aparece cuando se conoce el costo de al menos el 95 % de lo vendido.</li>
+          <li><b>Utilidad:</b> ventas menos lo que costó lo vendido y menos los gastos de operación. Solo aparece cuando se conoce el costo de al menos el 95 % de lo vendido. El costo sale de los pedidos, de las entregas a tiendas y de los productos vendidos que se anotan.</li>
         </ul>
+        {a.sinLibro > 0 && <p className="aviso">Los productos vendidos que se anotaron suman {cop(a.sinLibro)} más que el total de mostrador del Libro diario de esos días. Esa parte no entra en la utilidad hasta que el total esté anotado.</p>}
         {a.sinUbicar > 0 && <p className="aviso error">Hay {cop(a.sinUbicar)} en cobros o abonos registrados que no se ven en el total del Libro diario de esos días. Puede que falte anotarlos o que hayan entrado a la otra empresa.</p>}
       </details>
 
@@ -202,7 +208,7 @@ export default async function Panel({ searchParams }) {
           </>}
         </section>
         <section className="caja">
-          <Cab icono="caja" titulo="Inventario">{hayBodega && <>En la bodega: {contados.reduce((s, x) => s + x.existencias, 0)} unidades{ctx.puede('inventario_costos') && ` · ${cop(contados.reduce((s, x) => s + Number(x.valor), 0))} a costo`} · <Link href="/inventario">Ver todo</Link><br /></>}En tiendas a consignación: {tiendas.unidades} {tiendas.unidades === 1 ? 'unidad' : 'unidades'} · {cop(tiendas.valor)}</Cab>
+          <Cab icono="caja" titulo="Inventario">{hayBodega && <>En la bodega: {contados.reduce((s, x) => s + x.existencias, 0)} unidades · <Link href="/inventario">Ver todo</Link><br /></>}En tiendas a consignación: {tiendas.unidades} {tiendas.unidades === 1 ? 'unidad' : 'unidades'}{!verCostoInv && ` · ${cop(tiendas.valor)}`}</Cab>
           {surtido.length === 0 ? <p className="vacio">No hay mercancía en tiendas.</p> : <>
             <Anillo centro={surtido.length === 1 ? 'producto' : 'productos'}
               partes={[['disponible', 'Disponibles', 'var(--serie-3)'], ['pocas', 'Quedan pocas', 'var(--ambar)'], ['agotado', 'Agotados', 'var(--rojo)']].map(([k, t, c]) => ({ t, c, v: deEstado(k).length }))} />
@@ -210,21 +216,39 @@ export default async function Panel({ searchParams }) {
               <ul className="actividad">{faltantes.slice(0, 4).map((x, i) => <li key={i}><span className={`punto ${x.estado}`} aria-hidden="true" />{hayBodega ? <><span className="tx"><Link href={`/inventario/${x.id}`}>{x.descripcion}</Link><small>{x.estado === 'agotado' ? 'Sin unidades en la bodega' : `Avisar con ${x.minimo}`}</small></span><b>{x.existencias}</b></> : <><span className="tx">{x.nombre}<small>{x.estado === 'agotado' ? 'Sin unidades en la tienda' : 'Queda la tercera parte o menos'}</small></span><b>{x.disponible} de {x.entregado}</b></>}</li>)}</ul>
               {faltantes.length > 4 && <p className="muted">Y {faltantes.length - 4} más.</p>}</> : <p className="muted">Ningún producto agotado ni por agotarse.</p>}
           </>}
+          {verCostoInv && (hayBodega || tiendas.unidades > 0) && <><h3 className="sub-graf">Cuánto vale la mercancía</h3>
+            <ul className="actividad valor-merc">
+              {hayBodega && <li><span className="tx">En la bodega, a costo{sinCostoInv > 0 && <small className="neg">Falta el costo de {sinCostoInv} {sinCostoInv === 1 ? 'producto' : 'productos'}</small>}</span><b>{cop(aCosto)}</b></li>}
+              {tiendas.unidades > 0 && <li><span className="tx">En las tiendas, a costo<small>Nos pagarían {cop(tiendas.valor)}</small></span><b>{cop(tiendas.costo)}</b></li>}
+              {hayBodega && tiendas.unidades > 0 && <li><span className="tx"><b>Total invertido</b></span><b>{cop(aCosto + tiendas.costo)}</b></li>}
+              {hayBodega && aPrecio > 0 && <li><span className="tx">La bodega, al precio de venta{sinPrecio > 0 && <small>Sin contar {sinPrecio} {sinPrecio === 1 ? 'producto' : 'productos'} sin precio</small>}</span><b>{cop(aPrecio)}</b></li>}
+            </ul></>}
           {!hayBodega && puedeVerInventario(ctx) && <p className="nota-graf"><Icono n="alerta" /><span>La bodega de {ctx.empresa.nombre} todavía no se ha contado.{ctx.puede('inventario') && <> <Link href="/inventario?tab=contar">Contarla ahora</Link></>}</span></p>}
         </section>
       </div>
 
       <VentasYFlujo datos={barras} />
-      <div className={verCostos ? 'panel-mitades' : ''}>
+      <div className="panel-mitades">
         {verCostos && <section className="caja">
           <Cab icono="barras" titulo="Rentabilidad">{P.titulo} · solo ventas con costo registrado</Cab>
           {a.conCosto > 0 ? <>
             <div className="rentabilidad"><b className={a.margen < 0 ? 'neg' : ''}>{pct(a.margen / a.conCosto)}</b><span>de ganancia: {cop(a.margen)} sobre {cop(a.conCosto)} vendidos</span></div>
-            <ul className="actividad">{conCosto.map((v, i) => <li key={i}><span className="fe">{corta(v.fecha)}</span><span className="tx">{puedeIr(v.href) ? <Link href={v.href}>{v.detalle}</Link> : v.detalle}<small>Costó {cop(v.costo)}</small></span><b className={v.monto - v.costo < 0 ? 'neg' : 'pos'}>{cop(v.monto - v.costo)}</b></li>)}</ul>
+            <ul className="actividad">{conCosto.map((v, i) => <li key={i}><span className="fe">{corta(v.fecha)}</span><span className="tx">{puedeIr(v.href) ? <Link href={v.href}>{v.detalle}</Link> : v.detalle}<small>{cop(v.conCosto)} vendidos · costó {cop(v.costo)}</small></span><b className={v.conCosto - v.costo < 0 ? 'neg' : 'pos'}>{cop(v.conCosto - v.costo)}</b></li>)}</ul>
           </> : <p className="vacio">Ninguna venta de este período tiene su costo registrado.</p>}
-          {a.cobertura < 0.95 && a.ventas > 0 && <p className="muted">Faltan los costos de {cop(a.ventas - a.conCosto)} vendidos. El Libro diario guarda el total del día, sin decir qué se vendió ni cuánto costó.</p>}
+          {a.cobertura < 0.95 && a.ventas > 0 && <p className="muted">Faltan los costos de {cop(a.ventas - a.conCosto)} vendidos. {anotaVendidos(ctx) ? <>Se completa anotando qué se vendió en <Link href={`/ventas/productos?dia=${p.corte}`}>Productos vendidos</Link>, con el costo de cada producto.</> : 'El Libro diario guarda el total del día, sin decir qué se vendió ni cuánto costó.'}</p>}
+          {perdido.valor > 0 && <p className="muted">Aparte, en este período se perdieron {cop(perdido.valor)} en mercancía dañada, perdida o usada. No están restados aquí.</p>}
         </section>}
         <section className="caja">
+          <Cab icono="caja" titulo="Más vendidos">{P.titulo} · en el local y en las tiendas</Cab>
+          {top.length === 0 ? <p className="vacio">No hay productos vendidos anotados en este período.</p> : <>
+            <div className="barras-h dos-lineas mas-vendidos">{top.map(x => (
+              <div key={x.id} className="barra-h"><span>{puedeVerInventario(ctx) ? <Link href={`/inventario/${x.id}`}>{x.nombre}</Link> : x.nombre}</span><span className="n">{x.unidades} {x.unidades === 1 ? 'unidad' : 'unidades'}</span><span className="muted n">{cop(x.monto)}</span>
+                <div className="pista"><div style={{ width: `${(x.unidades / top[0].unidades) * 100}%`, '--c': 'var(--marca-2)' }} /></div></div>))}</div>
+            {verCostos && top.some(x => x.ganancia !== null) && (g => <p className="muted">El que más ganancia dejó: <b>{g.nombre}</b>, {cop(g.ganancia)}.</p>)(vendidos.filter(x => x.ganancia !== null).sort((x, y) => y.ganancia - x.ganancia)[0])}
+            {vendidos.length > 5 && <p className="muted">Y {vendidos.length - 5} productos más.</p>}</>}
+          <p className="muted">No incluye los pedidos bajo encargo{anotaVendidos(ctx) ? <> · <Link href={`/ventas/productos?dia=${p.corte}`}>Anotar productos vendidos</Link></> : ''}.</p>
+        </section>
+        <section className={`caja${verCostos ? ' ancha' : ''}`}>
           <Cab icono="meta" titulo="Estado de la caja">{nombreMes(mes)}</Cab>
           <ul className="alertas">
             <li><Icono n="billete" /><span>Saldo en caja y bancos: <b className={saldo.saldo < 0 ? 'neg' : ''}>{cop(saldo.saldo)}</b><br /><span className="muted">Efectivo {cop(saldo.efectivo)} · Cuentas {cop(saldo.saldo - saldo.efectivo)} · al {fecha(p.corte)}</span></span></li>
