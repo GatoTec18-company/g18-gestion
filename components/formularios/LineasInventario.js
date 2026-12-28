@@ -5,11 +5,11 @@ import Icono from '@/components/ui/Icono';
 const fmt = v => `$${new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }).format(Math.round(v))}`;
 const plata = v => { const n = Number(String(v ?? '').replace(/[^\d,]/g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
 const partir = s => String(s ?? '').split(/[\r\n,;]+/).map(x => x.trim()).filter(Boolean);
-const vacia = () => ({ k: Math.random(), busca: '', id: '', cantidad: '', seriales: '', elegidos: [], costo: '', precio: '', nuevo: null, enCero: false });
+const vacia = () => ({ k: Math.random(), busca: '', id: '', cantidad: '', seriales: '', elegidos: [], costo: '', precio: '', nuevo: null, libre: false, enCero: false });
 const nombre = p => `${p.descripcion} · ${p.codigo}`;
 
 // Productos de una entrada, un traslado o una salida. Se busca por nombre o con el lector de código de barras.
-export default function LineasInventario({ productos, tipo, costos = false, totalCompra = null, otra = null }) {
+export default function LineasInventario({ productos, tipo, costos = false, totalCompra = null, otra = null, libre = false, alSumar = null }) {
   const [filas, setFilas] = useState([vacia()]);
   const caja = useRef(null);
   useEffect(() => {                                            // al guardar bien, el formulario se limpia y queda un renglón vacío
@@ -21,14 +21,15 @@ export default function LineasInventario({ productos, tipo, costos = false, tota
   const poner = (k, x) => setFilas(fs => fs.map(f => (f.k === k ? { ...f, ...x } : f)));
   const buscar = (k, t) => {
     const b = t.trim().toUpperCase(), p = productos.find(p => nombre(p).toUpperCase() === b || p.codigo.toUpperCase() === b);
-    poner(k, { busca: p ? nombre(p) : t, id: p?.id ?? '', elegidos: [], seriales: '', ...(venta && { precio: p?.precio ? String(Math.round(p.precio)) : '' }) });
+    poner(k, { busca: p ? nombre(p) : t, id: p?.id ?? '', elegidos: [], seriales: '', libre: false, ...(venta && { precio: p?.precio ? String(Math.round(p.precio)) : '' }) });
   };
   // En una venta, el producto con serial que no está contado se anota por cantidad
   const serial = f => (f.nuevo ? f.nuevo.maneja_serial : porId[f.id]?.serial && (!venta || porId[f.id].contado || porId[f.id].seriales.length > 0));
   const cant = f => (serial(f) ? (entra ? partir(f.seriales).length : f.elegidos.length) : Number(/^\d+$/.test(f.cantidad.trim()) ? f.cantidad : 0));
   const usadas = filas.filter(f => f.id || f.nuevo || f.busca.trim());
   const und = usadas.reduce((s, f) => s + cant(f), 0), suma = usadas.reduce((s, f) => s + cant(f) * plata(venta ? f.precio : f.costo), 0);
-  const datos = usadas.map(f => ({ id: f.id || null, nuevo: f.nuevo && { ...f.nuevo, descripcion: f.busca }, cantidad: f.cantidad, seriales: entra ? partir(f.seriales) : f.elegidos, costo: f.costo, precio: f.precio, estaba_en_cero: f.enCero }));
+  useEffect(() => { alSumar?.(suma); }, [suma, alSumar]);
+  const datos = usadas.map(f => (f.libre ? { libre: true, descripcion: f.busca, cantidad: f.cantidad, precio: f.precio } : { id: f.id || null, nuevo: f.nuevo && { ...f.nuevo, descripcion: f.busca }, cantidad: f.cantidad, seriales: entra ? partir(f.seriales) : f.elegidos, costo: f.costo, precio: f.precio, estaba_en_cero: f.enCero }));
   return (
     <div ref={caja} className="ancho lineas-inv" onKeyDown={e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); }}>
       <input type="hidden" name="lineas" value={JSON.stringify(datos)} />
@@ -38,9 +39,12 @@ export default function LineasInventario({ productos, tipo, costos = false, tota
         return (
           <fieldset key={f.k} className="linea-inv">
             <label className="li-prod">Producto {n + 1}
-              <input list={f.nuevo ? undefined : 'lista-productos'} value={f.busca} onChange={e => (f.nuevo ? poner(f.k, { busca: e.target.value }) : buscar(f.k, e.target.value))} placeholder="Nombre o código de barras" maxLength={200} />
+              <input list={f.nuevo ? undefined : 'lista-productos'} value={f.busca} onChange={e => (f.nuevo || (f.libre && e.target.value) ? poner(f.k, { busca: e.target.value }) : buscar(f.k, e.target.value))} placeholder="Nombre o código de barras" maxLength={200} />
               {p && <small className="muted">{p.contado || p.hay > 0 ? `Hay ${p.hay} en la bodega` : venta ? 'Sin contar en la bodega: se anota, pero no se descuenta' : 'Sin contar en la bodega'}</small>}
-              {!p && !f.nuevo && f.busca.trim().length > 2 && (entra
+              {f.libre && <small className="muted">No está en el catálogo: se vende, pero no descuenta de la bodega ni guarda costo</small>}
+              {!p && !f.nuevo && !f.libre && f.busca.trim().length > 2 && (libre
+                ? <small>No está en el catálogo. <button type="button" className="enlace" onClick={() => poner(f.k, { libre: true })}>Venderlo con ese nombre</button></small>
+                : entra
                 ? <small>No está en el catálogo. <button type="button" className="enlace" onClick={() => poner(f.k, { nuevo: { codigo: '', precio_ref: '', maneja_serial: false } })}>Crearlo como producto nuevo</button></small>
                 : <small className="muted">Elige uno de la lista.</small>)}
             </label>

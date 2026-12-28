@@ -182,7 +182,7 @@ export default async function Panel({ searchParams }) {
           <li><b>Ventas:</b> mostrador {cop(a.mostrador)} + registradas {cop(a.financiada)} + pedidos entregados {cop(a.pedido)} + consignación {cop(a.consignacion)} = {cop(a.ventas)}.</li>
           <li><b>Mostrador:</b> ingresos del Libro diario {cop(a.ingresos)} menos {cop(a.ingresos - a.mostrador)} de cobros y abonos que venían en esos totales, porque esa plata es de ventas que se cuentan aparte = {cop(a.mostrador)}.</li>
           <li><b>Ingresos:</b> todo lo que entró según el Libro diario, sea de ventas de hoy o de cobros. No incluye préstamos ni traslados.</li>
-          <li><b>Utilidad:</b> ventas menos lo que costó lo vendido y menos los gastos de operación. Solo aparece cuando se conoce el costo de al menos el 95 % de lo vendido. El costo sale de los pedidos, de las entregas a tiendas y de los productos vendidos que se anotan.</li>
+          <li><b>Utilidad:</b> ventas menos lo que costó lo vendido y menos los gastos de operación. Solo aparece cuando se conoce el costo de al menos el 95 % de lo vendido. El costo sale de los pedidos, de las entregas a tiendas y de los productos de cada venta.</li>
         </ul>
         {a.sinLibro > 0 && <p className="aviso">Los productos vendidos que se anotaron suman {cop(a.sinLibro)} más que el total de mostrador del Libro diario de esos días. Esa parte no entra en la utilidad hasta que el total esté anotado.</p>}
         {a.sinUbicar > 0 && <p className="aviso error">Hay {cop(a.sinUbicar)} en cobros o abonos registrados que no se ven en el total del Libro diario de esos días. Puede que falte anotarlos o que hayan entrado a la otra empresa.</p>}

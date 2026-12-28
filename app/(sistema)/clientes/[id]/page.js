@@ -5,6 +5,7 @@ import { requerir } from '@/lib/sesion';
 import { cop, fecha } from '@/lib/formato';
 import { Chip, Encabezado, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
+import { numeroVenta } from '@/lib/ventasProductos';
 import { guardarCliente } from '@/servidor/clientes';
 
 const ESTADOS = { por_pedir: 'Por pedir', pedido: 'Pedido', en_camino: 'En camino', recibido_en_tienda: 'Recibido en tienda', entregado: 'Entregado', cancelado: 'Cancelado' };
@@ -19,11 +20,13 @@ export default async function Cliente({ params, searchParams }) {
   const verPedidos = ctx.empresasCon('pedidos'), verVentas = [...new Set([...ctx.empresasCon('cartera'), ...ctx.empresasCon('revision'), ...ctx.empresasCon('ventas_ver_todas')])];
   const [pedidos, ventas] = await Promise.all([
     sql(`select vp.* from v_pedidos vp join pedidos p on p.id = vp.id where p.cliente_id = $1 and vp.empresa_id = any($2) order by vp.fecha_pedido desc`, [id, verPedidos]),
-    sql(`select cc.* from v_cuentas_por_cobrar cc join ventas v on v.id = cc.venta_id where v.cliente_id = $1 and cc.empresa_id = any($2) order by cc.fecha_venta desc`, [id, verVentas]),
+    sql(`select v.id, v.numero, v.fecha, v.numero_factura, v.producto, v.total, v.al_contado, v.revision, v.anulada_en, c.etapa, c.pendiente from ventas v
+      left join lateral (select max(etapa) etapa, sum(pendiente) pendiente from v_cuentas_por_cobrar where venta_id = v.id) c on true
+      where v.cliente_id = $1 and v.empresa_id = any($2) order by v.fecha desc, v.creado_en desc`, [id, verVentas]),
   ]);
   const totalPedidos = pedidos.filter(p => p.estado !== 'cancelado').reduce((s, p) => s + (p.valor ?? 0), 0);
   const debe = pedidos.filter(p => p.estado !== 'cancelado').reduce((s, p) => s + Math.max(p.saldo ?? 0, 0), 0);
-  const totalVentas = ventas.filter(v => v.etapa !== 'rechazada').reduce((s, v) => s + v.monto, 0);
+  const totalVentas = ventas.filter(v => v.revision !== 'rechazada').reduce((s, v) => s + v.total, 0);
 
   return (
     <>
@@ -33,7 +36,7 @@ export default async function Cliente({ params, searchParams }) {
       <section className="kpis">
         <div className="kpi"><div className="et">Pedidos bajo encargo</div><div className="va">{cop(totalPedidos)}</div><div className="de">{pedidos.length} pedido(s)</div></div>
         <div className="kpi"><div className="et">Saldo que debe de pedidos</div><div className={`va ${debe > 0 ? 'neg' : ''}`}>{cop(debe)}</div></div>
-        <div className="kpi"><div className="et">Ventas financiadas</div><div className="va">{cop(totalVentas)}</div><div className="de">{ventas.length} venta(s)</div></div>
+        <div className="kpi"><div className="et">Ventas</div><div className="va">{cop(totalVentas)}</div><div className="de">{ventas.length} venta(s)</div></div>
       </section>
 
       <section className="caja">
@@ -50,14 +53,14 @@ export default async function Cliente({ params, searchParams }) {
       </section>
 
       <section className="caja">
-        <h2>Ventas financiadas</h2>
-        {ventas.length === 0 ? <Vacio>Sin ventas financiadas.</Vacio> : (
+        <h2>Ventas</h2>
+        {ventas.length === 0 ? <Vacio>Sin ventas.</Vacio> : (
           <div className="tabla-cont"><table className="tarjetas">
-            <thead><tr><th>Fecha</th><th>Factura</th><th>Producto</th><th>Entidad</th><th>Etapa</th><th className="n">Valor</th><th className="n">Pendiente</th></tr></thead>
+            <thead><tr><th>Fecha</th><th>Venta</th><th>Producto</th><th>Estado</th><th className="n">Valor</th><th className="n">Pendiente</th></tr></thead>
             <tbody>{ventas.map(v => (
-              <tr key={v.venta_pago_id}><td data-label="Fecha">{fecha(v.fecha_venta)}</td><td data-label="Factura">{v.numero_factura ?? '—'}</td><td className="t-tit">{v.producto ?? '—'}</td><td>{v.entidad ?? v.forma}</td>
-                <td><Chip>{ETAPAS[v.etapa] ?? v.etapa}</Chip></td>
-                <td className="n t-mon">{cop(v.monto)}</td><td className="n" data-label="Pendiente">{cop(v.pendiente)}</td></tr>))}
+              <tr key={v.id}><td data-label="Fecha">{fecha(v.fecha)}</td><td data-label="Venta"><Link href={`/ventas/${v.id}`}>{v.numero ? numeroVenta(v.numero) : v.numero_factura ?? 'Ver'}</Link></td><td className="t-tit">{v.producto ?? '—'}</td>
+                <td><Chip>{v.anulada_en ? 'Anulada' : v.al_contado ? 'Pagada' : ETAPAS[v.etapa] ?? '—'}</Chip></td>
+                <td className="n t-mon">{cop(v.total)}</td><td className="n" data-label="Pendiente">{cop(v.revision === 'rechazada' ? 0 : v.pendiente ?? 0)}</td></tr>))}
             </tbody>
           </table></div>)}
       </section>

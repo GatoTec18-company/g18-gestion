@@ -13,7 +13,8 @@ export default function Lateral({ children, avisos = 0, barra = [] }) {
   useEffect(() => { setAbierto(false); setDestino(null); }, [ruta]);
   useEffect(() => { document.body.classList.toggle('menu-abierto', abierto); }, [abierto]);
   const actual = destino ?? ruta;
-  const activo = href => (href === '/' ? actual === '/' : actual === href || actual.startsWith(href + '/'));
+  const cabe = href => (href === '/' ? actual === '/' : actual === href || actual.startsWith(href + '/'));
+  const activo = href => cabe(href) && !barra.some(([h]) => h.length > href.length && cabe(h));   // solo el más preciso: /ventas/nueva, no también /ventas
   const enBarra = barra.some(([h]) => activo(h));
   return (
     <aside className={`lateral${abierto ? ' abierto' : ''}`}>

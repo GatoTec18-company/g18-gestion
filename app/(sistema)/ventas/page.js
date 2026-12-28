@@ -1,17 +1,16 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { numeroInv } from '@/lib/inventarioMov';
-import { anotaVendidos } from '@/lib/ventasProductos';
+import { anotaVendidos, CONTADO, FORMA_PAGO, numeroVenta } from '@/lib/ventasProductos';
 import { sql } from '@/lib/db';
 import { requerir } from '@/lib/sesion';
-import { hoy } from '@/lib/fechas';
 import { cop, fecha, nombreMes } from '@/lib/formato';
 import { Encabezado, SelectorMes, Vacio } from '@/components/ui/Comunes';
-import FormVenta from '@/components/formularios/FormVenta';
 
-const FORMA = { efectivo: 'Efectivo', transferencia: 'Transferencia', tarjeta_debito: 'Tarjeta débito', financiada: 'Financiada', credito_directo: 'Crédito tienda' };
 const ETAPA = { por_confirmar: 'Por confirmar', esperando_pago: 'Esperando pago', por_facturar: 'Por aplicar en factura', cerrada: 'Cerrada', rechazada: 'Rechazada' };
 const TONO = { por_confirmar: 'ambar', esperando_pago: 'azul', por_facturar: 'ambar', cerrada: 'verde', rechazada: 'rojo' };
+const VISTAS = [['', 'Todas'], ['contado', 'De contado'], ['entidad', 'Las paga una entidad'], ['confirmar', 'Por confirmar']];
+const sirve = { '': () => true, contado: v => v.al_contado, entidad: v => !v.al_contado, confirmar: v => v.revision === 'pendiente' };
 
 export default async function Ventas({ searchParams }) {
   const ctx = await requerir(searchParams);
@@ -19,15 +18,12 @@ export default async function Ventas({ searchParams }) {
   const verTodas = ctx.puede('ventas_ver_todas');
   if (!registra && !verTodas) redirect('/sin-permiso');
   const { empresa, mes, mesInicio } = ctx;
-  const e = empresa.id;
+  const e = empresa.id, vista = ctx.sp.ver in sirve ? ctx.sp.ver : '';
   // Compartido entre empresas: se ven las ventas de todas donde la persona tiene permiso
   const ids = [...new Set([...ctx.empresasCon('ventas_registrar'), ...ctx.empresasCon('ventas_ver_todas')])];
-  const idsRegistra = ctx.empresasCon('ventas_registrar');
-  const empresasRegistra = ctx.empresas.filter(x => idsRegistra.includes(x.id));
   const nombreEmpresa = Object.fromEntries(ctx.empresas.map(x => [x.id, x.nombre]));
   const varias = ids.length > 1;
-  const [ventas, entidades, vendedores, clientes] = await Promise.all([
-    sql(`select v.id, v.empresa_id, v.fecha, v.numero_factura, v.total, v.producto, v.revision, v.nota_revision, v.registrado_por,
+  const ventas = await sql(`select v.id, v.empresa_id, v.fecha, v.numero, v.al_contado, v.anulada_en, v.numero_factura, v.total, v.producto, v.revision, v.nota_revision, ${CONTADO} contado,
            (select json_build_object('id', d.id, 'tipo', d.tipo, 'numero', d.numero) from inv_documentos d where d.venta_id = v.id and d.anulado_en is null) vendidos,
            t.nombre cliente, t.documento, em.nombre vendedor, coalesce(mr.nombre, '—') registro,
            (select max(c.etapa) from v_cuentas_por_cobrar c where c.venta_id = v.id) etapa,
@@ -38,49 +34,44 @@ export default async function Ventas({ searchParams }) {
          left join entidades_financiacion ef on ef.id = vp.entidad_id
          where v.empresa_id = any($1) and date_trunc('month', v.fecha) = $2::date and ($3 or v.registrado_por = $4)
          group by v.id, t.nombre, t.documento, em.nombre, mr.nombre order by v.fecha desc, v.creado_en desc`,
-      [ids, mesInicio, verTodas, ctx.usuario.id]),
-    sql(`select distinct nombre from entidades_financiacion where empresa_id = any($1) and activa order by nombre`, [idsRegistra]),
-    verTodas ? sql(`select distinct nombre from empleados where empresa_id = any($1) and activo order by nombre`, [ids]) : [],
-    sql(`select id, nombre, documento, telefono from terceros where empresa_id = $1 and es_cliente order by nombre`, [e]),
-  ]);
-  const total = ventas.reduce((s, v) => s + v.total, 0);
+    [ids, mesInicio, verTodas, ctx.usuario.id]);
+  const vivas = ventas.filter(v => v.revision !== 'rechazada'), sum = f => vivas.reduce((s, v) => s + f(v), 0);
+  const lista = ventas.filter(sirve[vista]), total = sum(v => v.total), contado = sum(v => v.contado), porConfirmar = vivas.filter(v => v.revision === 'pendiente').length;
 
   return (
     <>
-      <Encabezado titulo="Ventas por confirmar" sub={`${varias ? 'Las dos empresas' : empresa.nombre} · ${nombreMes(mes)}${verTodas ? '' : ' · tus ventas'}`}>
+      <Encabezado titulo="Ventas" sub={`${varias ? 'Las dos empresas' : empresa.nombre} · ${nombreMes(mes)}${verTodas ? '' : ' · tus ventas'}`}>
+        {registra && <Link href="/ventas/nueva" className="btn btn-link">Vender</Link>}
         <SelectorMes mes={mes} ruta="/ventas" />
       </Encabezado>
-      {registra && (
-        <section className="caja">
-          <h2>Registrar venta con Addi, Sumas Pay, cooperativa o tarjeta de crédito</h2>
-          <FormVenta hoy={hoy()} entidades={entidades.map(x => x.nombre)} vendedores={vendedores.map(x => x.nombre)} clientes={clientes}
-            empresas={empresasRegistra} empresaActual={e}
-            eligeVendedor={verTodas} revisaSolo={ctx.puede('revision')} />
-        </section>
-      )}
+      <section className="kpis">
+        <div className="kpi"><div className="et">Ventas registradas</div><div className="va">{cop(total)}</div><div className="de">{vivas.length} {vivas.length === 1 ? 'venta' : 'ventas'}</div></div>
+        <div className="kpi"><div className="et">De contado</div><div className="va">{cop(contado)}</div><div className="de">Va en el total del día</div></div>
+        <div className="kpi"><div className="et">Lo paga una entidad</div><div className="va">{cop(total - contado)}</div><div className="de">{porConfirmar ? `${porConfirmar} por confirmar` : 'Nada por confirmar'}</div></div>
+      </section>
       <section className="caja">
-        <h2>{verTodas ? 'Ventas registradas' : 'Tus ventas'} <small>{ventas.length} · {cop(total)}</small></h2>
-        {ventas.length === 0 ? <Vacio>No hay ventas por confirmar registradas en este mes.</Vacio> : (
+        <div className="filtros">{VISTAS.map(([k, t]) => <Link key={k} href={`/ventas?mes=${mes}${k && `&ver=${k}`}`} className={vista === k ? 'activo' : ''}>{t}</Link>)}</div>
+        {lista.length === 0 ? <Vacio>No hay ventas {vista ? 'de este tipo ' : 'registradas '}en este mes.{registra && <> <Link href="/ventas/nueva">Registrar una venta</Link></>}</Vacio> : (
           <div className="tabla-cont"><table className="tarjetas">
-            <thead><tr><th>Fecha</th>{varias && <th>Empresa</th>}<th>Factura</th><th>Producto</th><th>Cliente</th><th>Vendedor</th><th>Forma de pago</th><th className="n">Total</th><th>Estado</th></tr></thead>
-            <tbody>{ventas.map(v => (
+            <thead><tr><th>Fecha</th><th>Venta</th>{varias && <th>Empresa</th>}<th>Producto</th><th>Cliente</th><th>Vendedor</th><th>Forma de pago</th><th className="n">Total</th><th>Estado</th></tr></thead>
+            <tbody>{lista.map(v => (
               <tr key={v.id}>
                 <td className="nw" data-label="Fecha">{fecha(v.fecha)}</td>
+                <td className="nw" data-label="Venta"><Link href={`/ventas/${v.id}`}>{v.numero ? numeroVenta(v.numero) : v.numero_factura ?? 'Ver'}</Link>{v.numero && v.numero_factura && <div className="muted">{v.numero_factura}</div>}</td>
                 {varias && <td className="muted nw" data-label="Empresa">{nombreEmpresa[v.empresa_id]?.split(' ')[0]}</td>}
-                <td data-label="Factura">{v.numero_factura ?? <span className="muted">—</span>}</td>
-                <td className="t-tit prod">{v.producto ?? <span className="muted">—</span>}{v.vendidos ? <div><Link className="muted" href={`/ventas/productos?dia=${v.fecha}`}>✓ {numeroInv(v.vendidos)}</Link></div>
-                  : v.revision !== 'rechazada' && anotaVendidos(ctx) && v.empresa_id === e && <div><Link href={`/ventas/productos?venta=${v.id}`}>Descontar del inventario</Link></div>}</td>
+                <td className="t-tit prod">{v.producto ?? <span className="muted">—</span>}{!v.numero && (v.vendidos ? <div><Link className="muted" href={`/ventas/productos?dia=${v.fecha}`}>✓ {numeroInv(v.vendidos)}</Link></div>
+                  : v.revision !== 'rechazada' && anotaVendidos(ctx) && v.empresa_id === e && <div><Link href={`/ventas/productos?venta=${v.id}`}>Descontar del inventario</Link></div>)}</td>
                 <td data-label="Cliente">{v.cliente ?? <span className="muted">Sin cliente</span>}{v.documento && <div className="muted">CC {v.documento}</div>}</td>
                 <td data-label="Vendedor">{v.vendedor ?? '—'}{verTodas && <div className="muted">registró: {v.registro}</div>}</td>
-                <td className="t-linea" data-label="Forma de pago">{v.pagos.map((p, i) => <div key={i}>{FORMA[p.forma]} {(p.entidad ?? p.cuenta) && <span className="muted">({p.entidad ?? p.cuenta})</span>}
+                <td className="t-linea" data-label="Forma de pago">{v.pagos.map((p, i) => <div key={i}>{FORMA_PAGO[p.forma]} {(p.entidad ?? (p.forma !== 'efectivo' && p.cuenta)) && <span className="muted">({p.entidad ?? p.cuenta})</span>}
                   {v.pagos.length > 1 && <> · {cop(p.monto)}</>}{p.referencia && <div className="muted">Ref. {p.referencia}</div>}</div>)}</td>
-                <td className="n" data-label="Total"><b>{cop(v.total)}</b></td>
-                <td className="t-mon">{v.etapa ? <span className={`chip ${TONO[v.etapa]}`}>{ETAPA[v.etapa]}</span> : <span className="muted">—</span>}
+                <td className="n" data-label="Total"><b className={v.revision === 'rechazada' ? 'muted' : ''}>{cop(v.total)}</b></td>
+                <td className="t-mon">{v.anulada_en ? <span className="chip rojo">Anulada</span> : v.al_contado ? <span className="chip verde">Pagada</span> : v.etapa ? <span className={`chip ${TONO[v.etapa]}`}>{ETAPA[v.etapa]}</span> : <span className="muted">—</span>}
                   {v.revision === 'rechazada' && v.nota_revision && <div className="muted">{v.nota_revision}</div>}</td>
               </tr>))}
             </tbody>
           </table></div>)}
-        <p className="muted">Aquí van solo las ventas cuyo pago llega después. El efectivo y las transferencias del día se registran como total en el Libro diario.</p>
+        <p className="muted">Lo pagado de contado no se suma a la caja desde aquí: va en el total del día del Libro diario. Si un día no se registró cada venta, ese total sigue siendo el que cuenta.</p>
       </section>
     </>
   );

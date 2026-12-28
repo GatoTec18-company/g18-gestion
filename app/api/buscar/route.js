@@ -27,9 +27,9 @@ export async function GET(req) {
   buscar(2, 'Pedidos', ctx.puede('pedidos'), `select p.id, p.numero, p.producto, p.cliente, p.fecha_pedido from v_pedidos p where p.empresa_id = any($1)
     and ${con(['p.numero', 'p.producto', 'p.cliente', 'p.telefono'])} order by p.fecha_pedido desc limit 5`, [pe, patron],
     x => ({ href: `/pedidos/${x.id}`, icono: 'caja', texto: `${x.numero} · ${x.producto ?? ''}`, detalle: [x.cliente, fecha(x.fecha_pedido)].filter(Boolean).join(' · ') }));
-  buscar(3, 'Ventas', ctx.puede('cartera') || ctx.puede('revision'), `select v.producto, v.cliente, v.monto, v.fecha_venta, v.numero_factura, v.etapa from v_cuentas_por_cobrar v
-    where v.empresa_id = any($1) and (${con(['v.producto', 'v.cliente', 'v.documento', 'v.numero_factura', 'v.referencia', 'v.entidad'])} or v.monto = $3) order by v.fecha_venta desc limit 5`, [ca, patron, monto],
-    x => ({ href: `/cartera?etapa=${x.etapa}`, icono: 'tarjeta', texto: x.producto ?? 'Venta', detalle: [x.cliente, cop(x.monto), fecha(x.fecha_venta)].filter(Boolean).join(' · ') }));
+  buscar(3, 'Ventas', ctx.puede('cartera') || ctx.puede('revision'), `select v.id, v.producto, t.nombre cliente, v.total monto, v.fecha fecha_venta, v.numero from ventas v left join terceros t on t.id = v.cliente_id
+    where v.empresa_id = any($1) and (${con(['v.producto', 't.nombre', 't.documento', 'v.numero_factura', "'VT-' || lpad(v.numero::text, 4, '0')", "(select string_agg(concat_ws(' ', p.referencia, ef.nombre), ' ') from venta_pagos p left join entidades_financiacion ef on ef.id = p.entidad_id where p.venta_id = v.id)"])} or v.total = $3) order by v.fecha desc, v.creado_en desc limit 5`, [ca, patron, monto],
+    x => ({ href: `/ventas/${x.id}`, icono: 'tarjeta', texto: x.producto ?? 'Venta', detalle: [x.numero && `VT-${String(x.numero).padStart(4, '0')}`, x.cliente, cop(x.monto), fecha(x.fecha_venta)].filter(Boolean).join(' · ') }));
   buscar(4, 'Proveedores', ctx.puede('proveedores'), `select t.nombre from terceros t where t.es_proveedor and not t.proveedor_archivado and t.empresa_id = any($1)
     and ${con(['t.nombre', 't.documento'])} order by t.nombre limit 4`, [pr, patron],
     x => ({ href: '/proveedores', icono: 'camion', texto: x.nombre, detalle: 'Estado de cuenta' }));

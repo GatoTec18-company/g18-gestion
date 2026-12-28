@@ -18,8 +18,9 @@ export const dynamic = 'force-dynamic';
 const MENU = [
   ['Dashboard', 'inicio', [['/', 'Dashboard', 'panel']]],
   ['Ventas', 'recibo', [
+    ['/ventas/nueva', 'Vender', 'vender'],
+    ['/ventas', 'Todas las ventas', 'ventas_registrar'],
     ['/ventas/productos', 'Productos vendidos', 'vendidos'],
-    ['/ventas', 'Ventas por confirmar', 'ventas_registrar'],
     ['/pedidos', 'Pedidos bajo encargo', 'pedidos']]],
   ['Inventario', 'caja', [
     ['/inventario', 'Productos y existencias', 'inventario'],
@@ -57,9 +58,9 @@ const MENU = [
     ['/historial', 'Historial de cambios', 'admin']]],
   ['Configuración', 'ajustes', [['/configuracion', 'Configuración', 'configuracion']]],
 ];
-const ICONO = { '/pedidos': 'caja', '/libro': 'libro', '/mi-consignacion': 'tienda', '/mi-tienda': 'tienda', '/mis-horas': 'reloj', '/mi-sueldo': 'billete' };
+const ICONO = { '/ventas/nueva': 'carrito', '/pedidos': 'caja', '/libro': 'libro', '/mi-consignacion': 'tienda', '/mi-tienda': 'tienda', '/mis-horas': 'reloj', '/mi-sueldo': 'billete' };
 // Barra de abajo en el celular: las 4 primeras que la persona pueda ver, en este orden; lo demás va en "Menú"
-const BARRA = ['/mi-consignacion', '/mi-tienda', '/mis-horas', '/mi-sueldo', '/', '/libro', '/pedidos', '/compras', '/ventas', '/cartera', '/clientes', '/alertas'];
+const BARRA = ['/mi-consignacion', '/mi-tienda', '/mis-horas', '/mi-sueldo', '/', '/libro', '/pedidos', '/compras', '/ventas/nueva', '/ventas', '/cartera', '/clientes', '/alertas'];
 
 export default async function Sistema({ children }) {
   const ctx = await contexto();
@@ -68,7 +69,7 @@ export default async function Sistema({ children }) {
     exists (select 1 from personal_horas where usuario_id = $1 and forma_pago <> 'horas') mi_sueldo,
     exists (select 1 from consignatarios where usuario_id = $1 and activo) mi_consig,
     exists (select 1 from consig_empleados x join consignatarios c on c.id = x.consignatario_id where x.usuario_id = $1 and x.activo and c.activo) mi_tienda`, [ctx.usuario.id]);
-  const ve = p => p === 'admin' ? ctx.esAdmin : p === 'mis_horas' ? misHoras : p === 'mi_sueldo' ? miSueldo : p === 'mi_consignacion' ? miConsig : p === 'mi_tienda' ? miTienda : p === 'vendidos' ? veVendidos(ctx) : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision')) || (p === 'consignacion' && (ctx.puede('consignacion_ver') || ctx.puede('consignacion_autorizar'))) || (p === 'inventario' && ctx.puede('inventario_ver')) || (p === 'inventario_contar' && ctx.puede('inventario'));
+  const ve = p => p === 'admin' ? ctx.esAdmin : p === 'mis_horas' ? misHoras : p === 'mi_sueldo' ? miSueldo : p === 'mi_consignacion' ? miConsig : p === 'mi_tienda' ? miTienda : p === 'vendidos' ? veVendidos(ctx) : p === 'vender' ? ctx.puede('ventas_registrar') : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision')) || (p === 'consignacion' && (ctx.puede('consignacion_ver') || ctx.puede('consignacion_autorizar'))) || (p === 'inventario' && ctx.puede('inventario_ver')) || (p === 'inventario_contar' && ctx.puede('inventario'));
   // Quien solo puede ver una parte de un módulo la encuentra por su nombre, sin tener que desplegar nada
   const modulos = MENU.map(([t, icono, subs]) => ({ t, icono, unica: subs.length === 1, subs: subs.filter(([, , p]) => ve(p)) }))
     .filter(m => m.subs.length).map(m => (m.subs.length === 1 && !m.unica ? { ...m, t: m.subs[0][1], icono: ICONO[m.subs[0][0]] ?? m.icono, modulo: m.t } : m));
@@ -80,7 +81,7 @@ export default async function Sistema({ children }) {
   }
   const contador = h => h === '/cartera' && pendientes ? pendientes : h === '/alertas' && avisos.length ? (rojas || avisos.length) : null;
   const todas = [...modulos.flatMap(m => m.subs.map(([h, n]) => [h, n, m.modulo ?? m.t, ICONO[h] ?? m.icono])), ['/alertas', 'Alertas', 'Avisos', 'campana']];
-  const barra = BARRA.map(h => todas.find(x => x[0] === h)).filter(Boolean).slice(0, 4).map(([h, n, , i]) => [h, /^Mis? /.test(n) ? n : n.split(' ')[0], i, contador(h)]);
+  const barra = BARRA.map(h => todas.find(x => x[0] === h)).filter(Boolean).slice(0, 4).map(([h, n, , i]) => [h, h === '/ventas' ? 'Ventas' : /^Mis? /.test(n) ? n : n.split(' ')[0], i, contador(h)]);
   const fechaHoy = new Intl.DateTimeFormat('es-CO', { timeZone: 'America/Bogota', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date());
   const iniciales = ctx.usuario.nombre.split(/\s+/).slice(0, 2).map(p => p[0]).join('').toUpperCase();
   return (
