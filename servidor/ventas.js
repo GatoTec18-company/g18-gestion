@@ -1,6 +1,7 @@
 'use server';
 import { transaccion, uno } from '@/lib/db';
 import { clienteId, fechaValida, monto, texto } from '@/lib/entrada';
+import { anularDocumento } from '@/lib/inventarioMov';
 import { accion, deLaEmpresa, empresaElegida, empresaPermitida, exigir } from './comun';
 
 // Empleado ligado al usuario (se crea la primera vez que registra una venta)
@@ -38,7 +39,7 @@ export const crearVenta = accion('ventas_registrar', async (ctx, fd) => {
       exigir(nombre, 'Escribe el nombre del vendedor nuevo.');
       vendedor = (await q(`insert into empleados (empresa_id, nombre) values ($1, upper($2))
                            on conflict (empresa_id, nombre) do update set activo = true returning id`, [empresa, nombre]))[0].id;
-    } else if (vendedor) {
+    } else if (vendedor && ctx.puede('ventas_ver_todas')) {
       // El vendedor se elige por nombre: se usa (o se crea) el de esa empresa
       vendedor = (await q(`insert into empleados (empresa_id, nombre) values ($1, upper($2))
                            on conflict (empresa_id, nombre) do update set activo = true returning id`, [empresa, vendedor]))[0].id;
@@ -107,12 +108,16 @@ export const revisarVenta = accion('revision', async (ctx, fd) => {
   const decision = fd.get('decision') === 'aprobada' ? 'aprobada' : 'rechazada';
   const nota = texto(fd.get('nota'));
   exigir(decision === 'aprobada' || nota, 'Escribe el motivo del rechazo para que el vendedor lo vea.');
+  let vuelve = '';
   await transaccion(async q => {
     await empresaPermitida(q, 'ventas', id, ctx, 'revision');
     await q(`update ventas set revision = $2, revisado_por = $3, revisado_en = now(), nota_revision = $4 where id = $1`,
       [id, decision, ctx.usuario.id, nota]);
+    // Rechazada: lo que se había descontado de la bodega vuelve
+    const [d] = decision === 'rechazada' ? await q('select * from inv_documentos where venta_id = $1 and anulado_en is null for update', [id]) : [];
+    if (d) { const r = await anularDocumento(q, d, `Venta rechazada: ${nota}`, ctx.usuario.id); vuelve = r.und ? ` Sus productos volvieron a la bodega (${r.doc} anulado).${r.aviso}` : ''; }
   }, ctx.usuario.id);
-  return { ok: true, mensaje: decision === 'aprobada' ? 'Confirmada en la plataforma: ahora espera el pago.' : 'Venta rechazada.' };
+  return { ok: true, mensaje: decision === 'aprobada' ? 'Confirmada en la plataforma: ahora espera el pago.' : `Venta rechazada.${vuelve}` };
 });
 
 // Corregir datos de una venta financiada. Quien la confirma puede siempre;
@@ -133,6 +138,7 @@ export const editarVenta = accion('ventas_registrar', async (ctx, fd) => {
     exigir(total + 0.5 >= Number(v.recibido), `Ya se recibieron ${Number(v.recibido).toLocaleString('es-CO')}: el valor no puede ser menor.`);
     await q(`update ventas set fecha = $2, numero_factura = $3, producto = $4, total = $5 where id = $1`,
       [id, fd.get('fecha'), texto(fd.get('numero_factura')), texto(fd.get('producto')), total]);
+    await q(`update inv_documentos set fecha = $2 where venta_id = $1 and anulado_en is null and fecha <> $2`, [id, fd.get('fecha')]);
     await q(`update venta_pagos set monto = $2, referencia = $3, detalle = $4, fecha_estimada_pago = null where id = $1`,
       [v.vp_id, total, texto(fd.get('referencia')), texto(fd.get('detalle'))]);
   }, ctx.usuario.id);

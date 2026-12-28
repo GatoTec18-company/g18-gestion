@@ -1,4 +1,7 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { numeroInv } from '@/lib/inventarioMov';
+import { anotaVendidos } from '@/lib/ventasProductos';
 import { sql } from '@/lib/db';
 import { requerir } from '@/lib/sesion';
 import { hoy } from '@/lib/fechas';
@@ -24,7 +27,8 @@ export default async function Ventas({ searchParams }) {
   const nombreEmpresa = Object.fromEntries(ctx.empresas.map(x => [x.id, x.nombre]));
   const varias = ids.length > 1;
   const [ventas, entidades, vendedores, clientes] = await Promise.all([
-    sql(`select v.id, v.empresa_id, v.fecha, v.numero_factura, v.total, v.producto, v.revision, v.nota_revision,
+    sql(`select v.id, v.empresa_id, v.fecha, v.numero_factura, v.total, v.producto, v.revision, v.nota_revision, v.registrado_por,
+           (select json_build_object('id', d.id, 'tipo', d.tipo, 'numero', d.numero) from inv_documentos d where d.venta_id = v.id and d.anulado_en is null) vendidos,
            t.nombre cliente, t.documento, em.nombre vendedor, coalesce(mr.nombre, '—') registro,
            (select max(c.etapa) from v_cuentas_por_cobrar c where c.venta_id = v.id) etapa,
            json_agg(json_build_object('forma', vp.forma, 'monto', vp.monto, 'cuenta', c.nombre, 'entidad', ef.nombre, 'referencia', vp.referencia) order by vp.monto desc) pagos
@@ -64,7 +68,8 @@ export default async function Ventas({ searchParams }) {
                 <td className="nw" data-label="Fecha">{fecha(v.fecha)}</td>
                 {varias && <td className="muted nw" data-label="Empresa">{nombreEmpresa[v.empresa_id]?.split(' ')[0]}</td>}
                 <td data-label="Factura">{v.numero_factura ?? <span className="muted">—</span>}</td>
-                <td className="t-tit prod">{v.producto ?? <span className="muted">—</span>}</td>
+                <td className="t-tit prod">{v.producto ?? <span className="muted">—</span>}{v.vendidos ? <div><Link className="muted" href={`/ventas/productos?dia=${v.fecha}`}>✓ {numeroInv(v.vendidos)}</Link></div>
+                  : v.revision !== 'rechazada' && anotaVendidos(ctx) && v.empresa_id === e && <div><Link href={`/ventas/productos?venta=${v.id}`}>Descontar del inventario</Link></div>}</td>
                 <td data-label="Cliente">{v.cliente ?? <span className="muted">Sin cliente</span>}{v.documento && <div className="muted">CC {v.documento}</div>}</td>
                 <td data-label="Vendedor">{v.vendedor ?? '—'}{verTodas && <div className="muted">registró: {v.registro}</div>}</td>
                 <td className="t-linea" data-label="Forma de pago">{v.pagos.map((p, i) => <div key={i}>{FORMA[p.forma]} {(p.entidad ?? p.cuenta) && <span className="muted">({p.entidad ?? p.cuenta})</span>}

@@ -1,10 +1,11 @@
 'use server';
 import { redirect } from 'next/navigation';
 import { transaccion } from '@/lib/db';
-import { monto, texto } from '@/lib/entrada';
+import { fechaValida, monto, texto } from '@/lib/entrada';
 import { hoy } from '@/lib/fechas';
 import { cop } from '@/lib/formato';
-import { anularMovimientos, apartar, meter, MOTIVOS, numeroInv, sacar } from '@/lib/inventarioMov';
+import { anotaVendidos, veTodosVendidos } from '@/lib/ventasProductos';
+import { anularDocumento, apartar, meter, MOTIVOS, numeroInv, sacar } from '@/lib/inventarioMov';
 import { aplicarCarga, costoPromedio, leerSeriales, registrarConteo, revisarCarga } from '@/lib/inventario';
 import { guardarDatosProducto } from '@/lib/productos';
 import { accion, exigir } from './comun';
@@ -96,7 +97,7 @@ export const cargarInventario = accion('inventario', async (ctx, fd) => {
 const corto = (v, n) => texto(v)?.slice(0, n) ?? null;
 
 // Renglones del formulario: [{ id | nuevo:{…}, cantidad, seriales, costo, estaba_en_cero }]
-async function leerRenglones(q, fd, { entra, conCosto, empresa }) {
+async function leerRenglones(q, fd, { entra, conCosto, empresa, venta = false }) {
   let filas;
   try { filas = JSON.parse(String(fd.get('lineas'))); } catch { filas = null; }
   exigir(Array.isArray(filas) && filas.length, 'Agrega al menos un producto.');
@@ -120,22 +121,25 @@ async function leerRenglones(q, fd, { entra, conCosto, empresa }) {
       exigir(p?.activo, `${n}: el producto no existe o está inactivo.`);
     }
     exigir(!out.some(x => x.p.id === p.id), `${p.descripcion} está dos veces. Déjalo en un solo renglón.`);
-    const seriales = p.maneja_serial ? (Array.isArray(f.seriales) ? f.seriales.map(String).map(s => s.trim()).filter(Boolean) : leerSeriales(f.seriales)) : null;
+    let seriales = p.maneja_serial ? (Array.isArray(f.seriales) ? f.seriales.map(String).map(s => s.trim()).filter(Boolean) : leerSeriales(f.seriales)) : null;
+    if (venta && seriales && !seriales.length && texto(f.cantidad)) seriales = null;   // sin contar en la bodega: no hay de dónde escoger el serial
     if (seriales) {
       exigir(seriales.length, `${p.descripcion}: faltan los seriales.`);
       exigir(new Set(seriales.map(s => s.toUpperCase())).size === seriales.length, `${p.descripcion}: hay un serial repetido.`);
     }
     const cantidad = seriales ? seriales.length : texto(f.cantidad) ? unidades(f.cantidad) : 0;
     exigir(cantidad > 0, `${p.descripcion}: escribe la cantidad.`);
-    out.push({ p, cantidad, seriales, costo: conCosto ? plata(f.costo, `El costo de ${p.descripcion}`) : null, enCero: f.estaba_en_cero === true });
+    const precio = venta ? plata(f.precio, `El precio de ${p.descripcion}`) : null;
+    exigir(!venta || precio > 0, `${p.descripcion}: escribe a cuánto se vendió cada unidad.`);
+    out.push({ p, cantidad, seriales, precio, costo: conCosto ? plata(f.costo, `El costo de ${p.descripcion}`) : null, enCero: f.estaba_en_cero === true });
   }
   return out;
 }
 
 const nuevoDocumento = async (q, ctx, tipo, d) => {
   const [{ n }] = await q('select siguiente_numero($1, $2) n', [ctx.empresaId, `inv_${tipo}`]);
-  const [r] = await q(`insert into inv_documentos (empresa_id, tipo, numero, fecha, destino_id, compra_id, proveedor, factura, motivo, nota, creado_por) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`,
-    [ctx.empresaId, tipo, n, hoy(), d.destino ?? null, d.compra ?? null, d.proveedor ?? null, d.factura ?? null, d.motivo ?? null, d.nota ?? null, ctx.usuario.id]);
+  const [r] = await q(`insert into inv_documentos (empresa_id, tipo, numero, fecha, destino_id, compra_id, proveedor, factura, motivo, nota, creado_por, venta_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning *`,
+    [ctx.empresaId, tipo, n, d.fecha ?? hoy(), d.destino ?? null, d.compra ?? null, d.proveedor ?? null, d.factura ?? null, d.motivo ?? null, d.nota ?? null, ctx.usuario.id, d.venta ?? null]);
   return { ...r, doc: numeroInv(r) };
 };
 // Producto que nunca se ha contado y del que se sabe que no había ninguno: desde ahora lleva sus existencias al día
@@ -207,15 +211,65 @@ export const anularDocumentoInventario = accion('inventario', async (ctx, fd) =>
   const id = texto(fd.get('id')), motivo = corto(fd.get('motivo'), 300);
   exigir(uuid(id), 'Documento no válido.');
   exigir(motivo, 'Escribe por qué se anula.');
-  let doc;
+  let r;
   await transaccion(async q => {
     const [d] = await q('select * from inv_documentos where id = $1 for update', [id]);
     const mias = ctx.empresasCon('inventario');
     exigir(d && mias.includes(d.empresa_id) && (!d.destino_id || mias.includes(d.destino_id)), 'Documento no encontrado.');
-    doc = numeroInv(d);
-    exigir(!d.anulado_en, `${doc} ya está anulado.`);
-    await anularMovimientos(q, { documentoId: d.id, nota: `Anulación: ${motivo}`, usuario: ctx.usuario.id });
-    await q('update inv_documentos set anulado_por = $2, anulado_en = now(), motivo_anulacion = $3 where id = $1', [d.id, ctx.usuario.id, motivo]);
+    r = await anularDocumento(q, d, motivo, ctx.usuario.id);
   }, ctx.usuario.id);
-  return { ok: true, mensaje: `${doc} anulado: las existencias volvieron a como estaban.` };
+  return { ok: true, mensaje: `${r.doc} anulado: las existencias volvieron a como estaban.${r.aviso}` };
+});
+
+// ═════════ Etapa 3: productos vendidos (VP) ═════════
+
+// Lista de lo que se vendió. No toca la caja: la plata ya está en el total del día o en la venta por confirmar.
+export const anotarVendidos = accion(null, async (ctx, fd) => {
+  exigir(anotaVendidos(ctx), 'No tienes permiso para anotar ventas.');
+  const venta = texto(fd.get('venta_id'));
+  let fecha = texto(fd.get('fecha')), d, sin = 0;
+  await transaccion(async q => {
+    if (venta) {
+      exigir(uuid(venta), 'Venta no válida.');
+      const [v] = await q('select * from ventas where id = $1 for update', [venta]);
+      exigir(v && v.empresa_id === ctx.empresaId && (veTodosVendidos(ctx) || v.registrado_por === ctx.usuario.id), 'Esa venta no existe en esta empresa.');
+      exigir(v.revision !== 'rechazada', 'Esa venta fue rechazada.');
+      const [ya] = await q('select tipo, numero from inv_documentos where venta_id = $1 and anulado_en is null', [venta]);
+      exigir(!ya, `Esa venta ya tiene sus productos anotados${ya ? ` (${numeroInv(ya)})` : ''}.`);
+      fecha = v.fecha;
+    }
+    exigir(fechaValida(fecha), 'Elige el día de la venta.');
+    exigir(fecha <= hoy(), 'El día no puede ser futuro.');
+    const lineas = await leerRenglones(q, fd, { entra: false, conCosto: false, empresa: ctx.empresaId, venta: true });
+    d = await nuevoDocumento(q, ctx, 'venta', { fecha, venta, nota: corto(fd.get('nota'), 300) });
+    await apartar(q, [ctx.empresaId], lineas.map(l => l.p.id));
+    for (const [k, l] of lineas.entries()) {
+      // Solo descuenta si el producto ya se había contado para el día de la venta: un conteo posterior ya no incluye lo que se vendió antes
+      const [i] = await q(`select contado_en is not null and (contado_en at time zone 'America/Bogota')::date <= $3::date cuenta from inventario where empresa_id = $1 and producto_id = $2`, [ctx.empresaId, l.p.id, fecha]);
+      let costo = l.p.costo_ref === null ? null : Number(l.p.costo_ref) * l.cantidad;
+      if (i.cuenta) {
+        exigir(!l.p.maneja_serial || l.seriales, `${l.p.descripcion}: marca el serial que se vendió. Si no aparece, no está en la bodega de esta empresa.`);
+        const g = await sacar(q, { empresa: ctx.empresaId, producto: l.p.id, tipo: 'venta', cantidad: l.cantidad, seriales: l.seriales, documento: d.doc, documentoId: d.id, usuario: ctx.usuario.id });
+        costo = g.some(x => x.costo === null) ? null : g.reduce((s, x) => s + Number(x.costo) * x.cantidad, 0);
+      } else sin++;
+      await q(`insert into inv_venta_lineas (documento_id, orden, producto_id, cantidad, precio, costo_total, seriales, descontado) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [d.id, k + 1, l.p.id, l.cantidad, l.precio, costo, l.seriales, i.cuenta]);
+    }
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: `${d.doc} guardado.${sin ? ` ${sin === 1 ? '1 producto no se descontó' : `${sin} productos no se descontaron`} de la bodega, porque no se había contado para ese día.` : ' Las existencias ya están al día.'}` };
+});
+
+export const anularVendidos = accion(null, async (ctx, fd) => {
+  const id = texto(fd.get('id')), motivo = corto(fd.get('motivo'), 300);
+  exigir(uuid(id), 'Documento no válido.');
+  exigir(motivo, 'Escribe por qué se anula.');
+  let r;
+  await transaccion(async q => {
+    const [d] = await q(`select *, (creado_en at time zone 'America/Bogota')::date dia_creado from inv_documentos where id = $1 and tipo = 'venta' for update`, [id]);
+    const maneja = d && ctx.empresasCon('inventario').includes(d.empresa_id);
+    exigir(d && (maneja || d.creado_por === ctx.usuario.id), 'Documento no encontrado.');
+    exigir(maneja || (anotaVendidos(ctx) && d.dia_creado === hoy()), 'Solo puedes anular lo que anotaste hoy. Pídeselo a quien maneja el inventario.');
+    r = await anularDocumento(q, d, motivo, ctx.usuario.id);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: `${r.doc} anulado${r.und ? ': los productos volvieron a la bodega' : ''}.${r.aviso}` };
 });

@@ -8,6 +8,7 @@ import { cop, fecha, nombreMes } from '@/lib/formato';
 import { Encabezado, SelectorMes, Vacio } from '@/components/ui/Comunes';
 import FormMovimiento from '@/components/formularios/FormMovimiento';
 import FormVentasDia from '@/components/formularios/FormVentasDia';
+import { anotaVendidos } from '@/lib/ventasProductos';
 import { personasNomina } from '@/lib/nomina';
 import FormEgreso from '@/components/formularios/FormEgreso';
 
@@ -117,6 +118,7 @@ export default async function Libro({ searchParams }) {
           <h2>Registrar ventas del día</h2>
           <FormVentasDia key={`${e}-${diaElegido}`} hoy={diaElegido} cuentaEfectivo={cuentasEfectivo[0]}
             cuentasBanco={cuentasBanco} porDia={porDia} />
+          {anotaVendidos(ctx) && <p><Link href={`/ventas/productos?dia=${diaElegido > hoy ? hoy : diaElegido}`}>Anotar qué productos se vendieron</Link> <span className="muted">para descontarlos de la bodega</span></p>}
         </section>
         <section className="caja">
           <h2>Ventas por día <small>toca un día para editarlo</small></h2>

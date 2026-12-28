@@ -8,6 +8,7 @@ import Navegacion from '@/components/marco/Navegacion';
 import Buscador from '@/components/marco/Buscador';
 import SelectorEmpresa from '@/components/marco/SelectorEmpresa';
 import Icono from '@/components/ui/Icono';
+import { veVendidos } from '@/lib/ventasProductos';
 import { cerrarSesion } from '@/servidor/sesion';
 
 export const dynamic = 'force-dynamic';
@@ -17,6 +18,7 @@ export const dynamic = 'force-dynamic';
 const MENU = [
   ['Dashboard', 'inicio', [['/', 'Dashboard', 'panel']]],
   ['Ventas', 'recibo', [
+    ['/ventas/productos', 'Productos vendidos', 'vendidos'],
     ['/ventas', 'Ventas por confirmar', 'ventas_registrar'],
     ['/pedidos', 'Pedidos bajo encargo', 'pedidos']]],
   ['Inventario', 'caja', [
@@ -66,7 +68,7 @@ export default async function Sistema({ children }) {
     exists (select 1 from personal_horas where usuario_id = $1 and forma_pago <> 'horas') mi_sueldo,
     exists (select 1 from consignatarios where usuario_id = $1 and activo) mi_consig,
     exists (select 1 from consig_empleados x join consignatarios c on c.id = x.consignatario_id where x.usuario_id = $1 and x.activo and c.activo) mi_tienda`, [ctx.usuario.id]);
-  const ve = p => p === 'admin' ? ctx.esAdmin : p === 'mis_horas' ? misHoras : p === 'mi_sueldo' ? miSueldo : p === 'mi_consignacion' ? miConsig : p === 'mi_tienda' ? miTienda : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision')) || (p === 'consignacion' && (ctx.puede('consignacion_ver') || ctx.puede('consignacion_autorizar'))) || (p === 'inventario' && ctx.puede('inventario_ver')) || (p === 'inventario_contar' && ctx.puede('inventario'));
+  const ve = p => p === 'admin' ? ctx.esAdmin : p === 'mis_horas' ? misHoras : p === 'mi_sueldo' ? miSueldo : p === 'mi_consignacion' ? miConsig : p === 'mi_tienda' ? miTienda : p === 'vendidos' ? veVendidos(ctx) : !p || ctx.puede(p) || (p === 'ventas_registrar' && ctx.puede('ventas_ver_todas')) || (p === 'cartera' && ctx.puede('revision')) || (p === 'consignacion' && (ctx.puede('consignacion_ver') || ctx.puede('consignacion_autorizar'))) || (p === 'inventario' && ctx.puede('inventario_ver')) || (p === 'inventario_contar' && ctx.puede('inventario'));
   // Quien solo puede ver una parte de un módulo la encuentra por su nombre, sin tener que desplegar nada
   const modulos = MENU.map(([t, icono, subs]) => ({ t, icono, unica: subs.length === 1, subs: subs.filter(([, , p]) => ve(p)) }))
     .filter(m => m.subs.length).map(m => (m.subs.length === 1 && !m.unica ? { ...m, t: m.subs[0][1], icono: ICONO[m.subs[0][0]] ?? m.icono, modulo: m.t } : m));
