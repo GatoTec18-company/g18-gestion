@@ -54,7 +54,7 @@ export default async function Documento({ params, searchParams }) {
     if (d.estado === 'reportado' && esTienda) acciones.push(<FormAccion key="rt" action={esEmpleado ? empleadoRetirarVenta : tiendaRetirarVenta} boton="Retirar este reporte" limpiar={false} confirmar="¿Retirar el reporte? Las unidades vuelven a quedar libres.">{id1}</FormAccion>);
   }
   if (tipo === 'dev') {
-    if (d.estado === 'registrada' && opera) acciones.push(<FormAccion key="rc" action={recibirDevolucion} boton="✓ La recibimos" limpiar={false} confirmar={`¿Recibieron ${und} und.? Salen del inventario de la tienda.`}>{id1}
+    if (d.estado === 'registrada' && opera) acciones.push(<FormAccion key="rc" action={recibirDevolucion} boton="✓ La recibimos" limpiar={false} confirmar={`¿Recibieron ${und} und.? Salen del inventario de la tienda y lo que está en buen estado vuelve a la bodega.`}>{id1}
       <label className="ancho">Novedades al recibir (opcional)<input name="recepcion_nota" maxLength={300} /></label></FormAccion>);
     if ((d.estado === 'registrada' && (opera || autoriza || esTienda)) || (d.estado === 'recibida' && autoriza))
       acciones.push(<FormAccion key="an" action={anularDevolucion} boton="Anular devolución" limpiar={false}>{id1}{motivo()}</FormAccion>);

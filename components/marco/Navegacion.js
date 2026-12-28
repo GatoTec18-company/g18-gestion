@@ -7,14 +7,14 @@ import Icono from '@/components/ui/Icono';
 // Qué tanto corresponde una opción del menú a la pantalla actual (gana la más específica; 0 = nada)
 function cercania(href, ruta, tab) {
   const [camino, q] = href.split('?');
-  if (q) return ruta === camino && q === `tab=${tab}` ? href.length : 0;
+  if (q) return ruta === camino && q === tab ? href.length : 0;
   return ruta === camino || (camino !== '/' && ruta.startsWith(`${camino}/`)) ? camino.length : 0;
 }
 
 // Menú lateral por módulos: el que tiene varias subsecciones se despliega; solo queda uno abierto a la vez.
 // En el celular se abre con el botón "Menú" de la barra de abajo.
 export default function Navegacion({ modulos }) {
-  const ruta = usePathname(), tab = useSearchParams().get('tab');
+  const ruta = usePathname(), sp = useSearchParams(), k = sp.has('tipo') ? 'tipo' : 'tab', tab = `${k}=${sp.get(k)}`;
   const [destino, setDestino] = useState(null);   // marca la opción apenas se toca, sin esperar a que cargue
   let actual = destino, mejor = 0;
   if (!actual) for (const m of modulos) for (const [href] of m.subs) { const c = cercania(href, ruta, tab); if (c > mejor) { mejor = c; actual = href; } }

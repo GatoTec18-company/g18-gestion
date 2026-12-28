@@ -1,4 +1,5 @@
 'use server';
+import { anularMovimientos, salirATienda, volverDeTienda } from '@/lib/inventarioMov';
 import { transaccion } from '@/lib/db';
 import { fechaValida, monto, texto } from '@/lib/entrada';
 import { hoy } from '@/lib/fechas';
@@ -147,11 +148,14 @@ export const quitarEmpleadoTienda = accion('consignacion', async (ctx, fd) => {
 
 // ───────── Entregas (ENT) ─────────
 
+const unds = n => (n === 1 ? '1 unidad volvió' : `${n} unidades volvieron`);
+const avisoSinContar = l => (l.length ? ` No se movió en la bodega, porque todavía no se ha contado: ${[...new Set(l)].slice(0, 3).join(', ')}${new Set(l).size > 3 ? ' y otros' : ''}.` : '');
+
 // Lee las líneas del formulario y las valida contra el catálogo. Sirven los productos de cualquier empresa donde la persona
 // maneja consignación, sin importar de cuál sea la tienda; al corregir, también los que la entrega ya tenía (previos).
 async function leerLineas(q, fd, empresas, previos = []) {
   const col = k => fd.getAll(k).map(String);
-  const prod = col('producto_id'), cant = col('cantidad'), costo = col('costo'), pact = col('pactado'), sug = col('sugerido'), ser = col('seriales');
+  const prod = col('producto_id'), cant = col('cantidad'), costo = col('costo'), pact = col('pactado'), sug = col('sugerido'), ser = col('seriales'), bod = col('bodega_id');
   const lineas = [];
   for (let i = 0; i < prod.length; i++) {
     if (!uuid(prod[i])) continue;
@@ -167,7 +171,9 @@ async function leerLineas(q, fd, empresas, previos = []) {
     exigir(Number.isFinite(c) && c >= 0, `${n}: escribe el costo unitario.`);
     exigir(pa > 0, `${n}: escribe el precio pactado (lo que la tienda nos paga por unidad).`);
     exigir(su === null || su > 0, `${n}: el precio sugerido debe ser mayor que cero.`);
-    lineas.push({ producto: p, cantidad, costo: c, pactado: pa, sugerido: su, seriales });
+    const bodega = uuid(bod[i]) ? bod[i] : null;
+    exigir(!bodega || empresas.includes(bodega), `${n}: no manejas la bodega de esa empresa.`);
+    lineas.push({ bodega, producto: p, cantidad, costo: c, pactado: pa, sugerido: su, seriales });
   }
   exigir(lineas.length, 'Agrega al menos un producto.');
   exigir(lineas.length <= 100, 'Máximo 100 líneas por entrega.');
@@ -189,8 +195,8 @@ async function serialesLibres(q, lineas, entregaId) {
 async function guardarLineas(q, entregaId, lineas) {
   await q('delete from consig_entrega_lineas where entrega_id = $1', [entregaId]);
   for (const [i, l] of lineas.entries())
-    await q(`insert into consig_entrega_lineas (entrega_id, orden, producto_id, cantidad, costo_unitario, precio_pactado, precio_sugerido, seriales)
-             values ($1,$2,$3,$4,$5,$6,$7,$8)`, [entregaId, i + 1, l.producto.id, l.cantidad, l.costo, l.pactado, l.sugerido, l.seriales]);
+    await q(`insert into consig_entrega_lineas (entrega_id, orden, producto_id, cantidad, costo_unitario, precio_pactado, precio_sugerido, seriales, bodega_id)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [entregaId, i + 1, l.producto.id, l.cantidad, l.costo, l.pactado, l.sugerido, l.seriales, l.bodega]);
 }
 
 const cabecera = fd => [fechaDoc(fd.get('fecha')), corto(fd.get('bodega'), 80), corto(fd.get('entrega_nombre'), 120),
@@ -246,9 +252,10 @@ export const autorizarEntrega = accion('consignacion_autorizar', async (ctx, fd)
     for (const l of lineas)
       await q(`insert into consig_kardex (empresa_id, consignatario_id, producto_id, linea_id, fecha, tipo, cantidad, documento, doc_id, usuario_id)
                values ($1,$2,$3,$4,$5,'entrega',$6,$7,$8,$9)`, [e.empresa_id, e.consignatario_id, l.producto_id, l.id, e.fecha, l.cantidad, doc, e.id, ctx.usuario.id]);
+    const sinContar = await salirATienda(q, { entrega: e, lineas, documento: doc, tienda: c.nombre, usuario: ctx.usuario.id });
     await q(`update consig_entregas set estado = 'autorizada', autorizado_por = $2, autorizado_en = now() where id = $1`, [e.id, ctx.usuario.id]);
     const und = lineas.reduce((s, l) => s + l.cantidad, 0);
-    msg = `Entrega ${doc} autorizada: ${und} ${und === 1 ? 'unidad entró' : 'unidades entraron'} al inventario de ${c.nombre}.`;
+    msg = `Entrega ${doc} autorizada: ${und} ${und === 1 ? 'unidad entró' : 'unidades entraron'} al inventario de ${c.nombre}${sinContar.length === lineas.length ? '' : ' y se descontaron de la bodega'}.${avisoSinContar(sinContar)}`;
   }, ctx.usuario.id);
   return { ok: true, mensaje: msg };
 });
@@ -262,6 +269,7 @@ export const anularEntrega = accion('consignacion_autorizar', async (ctx, fd) =>
     const e = await registro(q, ctx, 'consig_entregas', texto(fd.get('id')), 'consignacion_autorizar', 'Entrega');
     exigir(e.estado !== 'anulada', 'Esa entrega ya está anulada.');
     const doc = numeroDoc('ENT', e.numero);
+    let vuelven = 0;
     if (e.estado !== 'borrador') {
       const lineas = await q(`select l.id, l.producto_id, l.cantidad, coalesce(sum(k.cantidad), 0)::int saldo
                               from consig_entrega_lineas l left join consig_kardex k on k.linea_id = l.id where l.entrega_id = $1 group by l.id`, [e.id]);
@@ -272,9 +280,10 @@ export const anularEntrega = accion('consignacion_autorizar', async (ctx, fd) =>
         await q(`insert into consig_kardex (empresa_id, consignatario_id, producto_id, linea_id, fecha, tipo, cantidad, documento, doc_id, nota, usuario_id)
                  values ($1,$2,$3,$4,$5,'reversion',$6,$7,$8,$9,$10)`,
           [e.empresa_id, e.consignatario_id, l.producto_id, l.id, hoy(), -l.cantidad, doc, e.id, `Anulación: ${motivo}`, ctx.usuario.id]);
+      vuelven = await anularMovimientos(q, { origenId: e.id, nota: `Anulación: ${motivo}`, usuario: ctx.usuario.id });
     }
     await q(`update consig_entregas set estado = 'anulada', anulado_por = $2, anulado_en = now(), motivo_anulacion = $3 where id = $1`, [e.id, ctx.usuario.id, motivo]);
-    msg = e.estado === 'borrador' ? `Borrador ${doc} anulado.` : `Entrega ${doc} anulada: la mercancía salió del inventario de la tienda (reversión en el kardex).`;
+    msg = e.estado === 'borrador' ? `Borrador ${doc} anulado.` : `Entrega ${doc} anulada: la mercancía salió del inventario de la tienda${vuelven ? ` y ${unds(vuelven)} a la bodega.` : '. La bodega no cambió, porque esta entrega no se le había descontado.'}`;
   }, ctx.usuario.id);
   return { ok: true, mensaje: msg };
 });
@@ -503,8 +512,10 @@ async function recibirDev(q, ctx, d, nota) {
   const lineas = await q('select * from consig_devolucion_lineas where devolucion_id = $1', [d.id]);
   const doc = numeroDoc('DEV', d.numero);
   for (const l of lineas) await kardex(q, d, l, 'devolucion', -l.cantidad, doc, ctx);
+  const [{ nombre: tienda }] = await q('select nombre from consignatarios where id = $1', [d.consignatario_id]);
+  const b = await volverDeTienda(q, { devolucion: d, documento: doc, tienda, usuario: ctx.usuario.id });
   await q(`update consig_devoluciones set estado = 'recibida', recibido_por = $2, recibido_en = now(), recepcion_nota = $3 where id = $1`, [d.id, ctx.usuario.id, nota]);
-  return doc;
+  return { doc, bodega: `${b.und ? ` ${b.und === 1 ? '1 unidad volvió' : `${b.und} unidades volvieron`} a la bodega.` : ''}${b.malas ? ` ${b.malas === 1 ? '1 unidad averiada o incompleta no se sumó' : `${b.malas} unidades averiadas o incompletas no se sumaron`} a la bodega.` : ''}${avisoSinContar(b.sinContar)}` };
 }
 
 export const tiendaRegistrarDevolucion = accion(null, async (ctx, fd) => {
@@ -530,13 +541,13 @@ export const registrarDevolucion = accion('consignacion', async (ctx, fd) => {
 });
 
 export const recibirDevolucion = accion('consignacion', async (ctx, fd) => {
-  let doc;
+  let r;
   await transaccion(async q => {
     const d = await registro(q, ctx, 'consig_devoluciones', texto(fd.get('id')), 'consignacion', 'Devolución');
     exigir(d.estado === 'registrada', 'Esa devolución ya no está pendiente.');
-    doc = await recibirDev(q, ctx, d, corto(fd.get('recepcion_nota'), 300));
+    r = await recibirDev(q, ctx, d, corto(fd.get('recepcion_nota'), 300));
   }, ctx.usuario.id);
-  return { ok: true, mensaje: `Devolución ${doc} recibida: la mercancía salió del inventario de la tienda.` };
+  return { ok: true, mensaje: `Devolución ${r.doc} recibida: la mercancía salió del inventario de la tienda.${r.bodega}` };
 });
 
 export const anularDevolucion = accion(null, async (ctx, fd) => {
@@ -557,6 +568,7 @@ export const anularDevolucion = accion(null, async (ctx, fd) => {
       exigir(autoriza, 'Una devolución ya recibida solo la anula quien autoriza consignación.');
       const lineas = await q('select * from consig_devolucion_lineas where devolucion_id = $1', [d.id]);
       for (const l of lineas) await kardex(q, d, l, 'reversion', l.cantidad, doc, ctx, `Anulación: ${motivo}`, hoy());
+      await anularMovimientos(q, { origenId: d.id, nota: `Anulación: ${motivo}`, usuario: ctx.usuario.id });
     }
     await q(`update consig_devoluciones set estado = 'anulada', anulado_por = $2, anulado_en = now(), motivo_anulacion = $3 where id = $1`, [d.id, ctx.usuario.id, motivo]);
   }, ctx.usuario.id);

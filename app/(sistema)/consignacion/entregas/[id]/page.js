@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { contexto } from '@/lib/sesion';
 import { cop, fecha, fechaHora } from '@/lib/formato';
-import { empresasConsignacion, entregaCompleta, ESTADOS_ENTREGA, productosParaEntrega, puedeVerEntrega } from '@/lib/consignacion';
+import { bodegasEntrega, empresasConsignacion, entregaCompleta, ESTADOS_ENTREGA, productosParaEntrega, puedeVerEntrega } from '@/lib/consignacion';
 import { Encabezado } from '@/components/ui/Comunes';
 import Comprobantes from '@/components/ui/Comprobantes';
 import FormAccion from '@/components/formularios/FormAccion';
@@ -51,7 +51,7 @@ export default async function Entrega({ params, searchParams }) {
             <th className="n">Precio sugerido</th><th className="n">Subtotal pactado</th>{e.estado !== 'borrador' && <th className="n">Queda en la tienda</th>}</tr></thead>
           <tbody>{e.lineas.map(l => (
             <tr key={l.id}><td>{l.orden}</td><td>{l.codigo} · {l.descripcion}{l.referencia ? <span className="muted"> · {l.referencia}</span> : ''}
-              {l.seriales && <div className="muted">Seriales: {l.seriales.join(', ')}</div>}</td>
+              {l.seriales && <div className="muted">Seriales: {l.seriales.join(', ')}</div>}{l.bodega_id && l.bodega_id !== e.empresa_id && <div className="muted">Sale de la bodega de {l.bodega}</div>}</td>
               <td className="n">{l.cantidad}</td><td className="n">{cop(l.costo_unitario)}</td><td className="n">{cop(l.precio_pactado)}</td>
               <td className="n">{cop(l.precio_sugerido)}</td><td className="n">{cop(l.cantidad * l.precio_pactado)}</td>
               {e.estado !== 'borrador' && <td className="n">{l.disponible}</td>}</tr>))}</tbody>
@@ -85,9 +85,9 @@ export default async function Entrega({ params, searchParams }) {
           <div className="dos">
             {e.estado === 'borrador' && autoriza && (
               <FormAccion action={autorizarEntrega} boton="✓ Autorizar entrega" limpiar={false}
-                confirmar={`¿Autorizar ${e.doc}? ${e.unidades} unidades entran al inventario de ${e.consignatario} y ya no se podrá editar.`}>
+                confirmar={`¿Autorizar ${e.doc}? ${e.unidades} unidades salen de la bodega, entran al inventario de ${e.consignatario} y ya no se podrá editar.`}>
                 <input type="hidden" name="id" value={e.id} />
-                <p className="muted ancho">Al autorizar, la mercancía entra al inventario consignado (kardex) y la tienda la ve en su portal para confirmar la recepción.</p>
+                <p className="muted ancho">Al autorizar, la mercancía se descuenta de la bodega (si ese producto ya se contó), entra al inventario consignado (kardex) y la tienda la ve en su portal para confirmar la recepción.</p>
               </FormAccion>)}
             {e.estado === 'borrador' && !autoriza && <p className="muted">Falta que alguien con permiso de <b>Autorizar consignación</b> la autorice.</p>}
             {e.estado === 'autorizada' && opera && (
@@ -113,7 +113,7 @@ export default async function Entrega({ params, searchParams }) {
                 <label>Bodega / origen<input name="bodega" defaultValue={e.bodega ?? ''} maxLength={80} /></label>
                 <label>Entrega<input name="entrega_nombre" defaultValue={e.entrega_nombre ?? ''} maxLength={120} /></label>
                 <label>Recibe<input name="recibe_nombre" defaultValue={e.recibe_nombre ?? ''} maxLength={120} /></label>
-                <LineasEntrega productos={productos} iniciales={e.lineas.map(l => ({ producto_id: l.producto_id, cantidad: String(l.cantidad), costo: String(l.costo_unitario),
+                <LineasEntrega productos={productos} bodegas={bodegasEntrega(ctx, e.empresa_id)} iniciales={e.lineas.map(l => ({ bodega_id: l.bodega_id ?? '', producto_id: l.producto_id, cantidad: String(l.cantidad), costo: String(l.costo_unitario),
                   pactado: String(l.precio_pactado), sugerido: l.precio_sugerido ? String(l.precio_sugerido) : '', seriales: (l.seriales ?? []).join('\n') }))} />
                 <label className="ancho">Observaciones<textarea name="observaciones" rows={2} defaultValue={e.observaciones ?? ''} maxLength={1000} /></label>
               </FormAccion>

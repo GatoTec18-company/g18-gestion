@@ -4,6 +4,8 @@ import { requerir } from '@/lib/sesion';
 import { hoy as hoyCol } from '@/lib/fechas';
 import { NOMBRE_ESTADO_PEDIDO } from '@/lib/enlaceCompras';
 import { cop, fecha } from '@/lib/formato';
+import { puedeVerInventario } from '@/lib/inventario';
+import { numeroInv } from '@/lib/inventarioMov';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
 import { borrarCompra, enlazarCompraPedido, guardarCompra, marcarVariasYaRegistradas, marcarYaRegistrada, pagarCompra, quitarPagoCompra } from '@/servidor/compras';
@@ -26,9 +28,10 @@ export default async function Compras({ searchParams }) {
   const empresas = ctx.empresas.filter(x => conLibro.includes(x.id));
   const vista = VISTAS.some(([k]) => k === ctx.sp.ver) ? ctx.sp.ver : 'pagar';
   const [todas, cuentas, bolsillos, categorias, pedidos, conectado] = await Promise.all([
-    sql(`select c.*, m.monto pagado, m.fecha fecha_pago, cu.nombre cuenta, b.codigo bolsillo, x.nombre empresa, p.numero pedido_numero, p.estado pedido_estado, cl.nombre cliente
+    sql(`select c.*, m.monto pagado, m.fecha fecha_pago, cu.nombre cuenta, b.codigo bolsillo, x.nombre empresa, p.numero pedido_numero, p.estado pedido_estado, cl.nombre cliente, d.id entrada_id, d.numero entrada_numero, (select nombre from empresas where id = d.empresa_id) entrada_empresa
          from compras c left join movimientos m on m.id = c.movimiento_id left join cuentas cu on cu.id = m.cuenta_id
          left join bolsillos b on b.id = m.bolsillo_id left join empresas x on x.id = c.empresa_id left join pedidos p on p.id = c.pedido_id left join terceros cl on cl.id = p.cliente_id
+         left join inv_documentos d on d.compra_id = c.id and d.anulado_en is null
          order by c.fecha desc, c.creado_en desc limit 300`),
     sql(`select id, empresa_id, nombre, tipo from cuentas where empresa_id = any($1) and activa order by (tipo = 'banco') desc, nombre`, [conLibro]),
     sql(`select id, empresa_id, codigo, nombre from bolsillos where empresa_id = any($1) order by orden`, [conLibro]),
@@ -84,11 +87,13 @@ export default async function Compras({ searchParams }) {
                     {' · '}el pedido está <b>{NOMBRE_ESTADO_PEDIDO[c.pedido_estado]}</b></span>}
                   {c.movimiento_id && <span className="pos">✓ Pagado {cop(c.pagado)} el {fecha(c.fecha_pago)} · {c.empresa} · {c.cuenta} · bolsillo {c.bolsillo}</span>}
                   {c.pago_aparte && <span className="pos">✓ Ya estaba registrada en el Libro diario</span>}
+                  {c.entrada_id && <span className="pos">✓ Entró a la bodega de {c.entrada_empresa} · {puedeVerInventario(ctx) ? <Link href={`/inventario/doc/${c.entrada_id}`}>{numeroInv({ tipo: 'entrada', numero: c.entrada_numero })}</Link> : numeroInv({ tipo: 'entrada', numero: c.entrada_numero })}</span>}
                   {c.nota && <span className="muted">{c.nota}</span>}
                   {!c.total && !c.pago_aparte && <span className="muted">No se pudo leer el valor del correo: escríbelo al registrar el pago.</span>}
                 </div>
                 <div className="tv-acciones">
-                  {!c.pedido_id && c.estado !== 'cancelado' && ctx.empresasCon('pedidos').length > 0 && (
+                  {!c.pedido_id && !c.entrada_id && c.estado !== 'cancelado' && ctx.puede('inventario') && <Link className="btn-sec btn-link" href={`/inventario/nuevo?tipo=entrada&compra=${c.id}`}>Llegó: sumar a la bodega</Link>}
+                  {!c.pedido_id && !c.entrada_id && c.estado !== 'cancelado' && ctx.empresasCon('pedidos').length > 0 && (
                     <FormAccion action={enlazarCompraPedido} boton="Enlazar" className="mini" limpiar={false}>
                       <input type="hidden" name="compra_id" value={c.id} />
                       <label>¿Es para un pedido de cliente?<select name="pedido_id" defaultValue={c.pedido_id ?? ''}>

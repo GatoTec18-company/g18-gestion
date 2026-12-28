@@ -3,7 +3,7 @@ import { notFound, redirect } from 'next/navigation';
 import { sql, uno } from '@/lib/db';
 import { contexto } from '@/lib/sesion';
 import { cop, fechaHora, num } from '@/lib/formato';
-import { AVISA, costoPromedio, empresasInventario, ESTADO_BODEGA, puedeVerInventario, TIPOS_MOV } from '@/lib/inventario';
+import { AVISA, costoPromedio, empresasInventario, enlaceMov, ESTADO_BODEGA, puedeVerInventario, TIPOS_MOV } from '@/lib/inventario';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
 import CamposProducto from '@/components/formularios/CamposProducto';
@@ -27,7 +27,7 @@ export default async function Producto({ params, searchParams }) {
   return <>
     <Encabezado titulo={p.descripcion} sub={`${p.codigo}${p.referencia ? ` · ${p.referencia}` : ''}${p.activo ? '' : ' · inactivo'}`}><Link className="btn-sec btn-link" href="/inventario">← Inventario</Link></Encabezado>
     <section className="kpis">
-      <div className="kpi"><div className="et">En la bodega de {ctx.empresa.nombre}</div><div className="va">{estado === 'sin' ? '—' : num(p.existencias)}</div><div className="de"><span className={`chip ${ESTADO_BODEGA[estado][1]}`}>{ESTADO_BODEGA[estado][0]}</span></div></div>
+      <div className="kpi"><div className="et">En la bodega de {ctx.empresa.nombre}</div><div className="va">{estado === 'sin' && p.existencias === 0 ? '—' : num(p.existencias)}</div><div className="de"><span className={`chip ${ESTADO_BODEGA[estado][1]}`}>{ESTADO_BODEGA[estado][0]}</span></div></div>
       {otras.map(o => <div className="kpi" key={o.nombre}><div className="et">En la bodega de {o.nombre}</div><div className="va">{num(o.existencias)}</div></div>)}
       <div className="kpi"><div className="et">En tiendas a consignación</div><div className="va">{num(p.en_tiendas)}</div></div>
       {costos && <div className="kpi"><div className="et">Costo por unidad</div><div className="va">{p.falta_costo ? 'Falta' : cop(costo ?? p.costo_ref)}</div><div className="de">{p.falta_costo ? 'Escríbelo abajo' : costo === null ? 'De referencia: no hay unidades' : `Lo que hay vale ${cop(p.valor)}`}</div></div>}
@@ -47,7 +47,7 @@ export default async function Producto({ params, searchParams }) {
       {movs.length === 0 ? <Vacio>Todavía no se ha contado en esta bodega.</Vacio> : <div className="tabla-cont"><table className="tarjetas">
         <thead><tr><th>Tipo</th><th>Fecha</th><th>Documento</th><th className="n">Cambio</th><th className="n">Quedan</th>{costos && <th className="n">Costo por unidad</th>}<th>Quién</th></tr></thead>
         <tbody>{movs.map(m => <tr key={m.id}><td className="t-tit"><span className={`chip ${TIPOS_MOV[m.tipo][1]}`}>{TIPOS_MOV[m.tipo][0]}</span>{m.seriales && <div className="muted">{m.seriales.join(', ')}</div>}{m.nota && <div className="muted">{m.nota}</div>}</td>
-          <td data-label="Fecha">{fechaHora(m.creado_en)}</td><td data-label="Documento">{m.documento}</td><td className={`n ${m.cantidad > 0 ? 'pos' : m.cantidad < 0 ? 'neg' : ''}`} data-label="Cambio">{m.cantidad > 0 ? '+' : ''}{m.cantidad ? num(m.cantidad) : '—'}</td>
+          <td data-label="Fecha">{fechaHora(m.creado_en)}</td><td data-label="Documento">{enlaceMov(m, ctx) ? <Link href={enlaceMov(m, ctx)}>{m.documento}</Link> : m.documento}</td><td className={`n ${m.cantidad > 0 ? 'pos' : m.cantidad < 0 ? 'neg' : ''}`} data-label="Cambio">{m.cantidad > 0 ? '+' : ''}{m.cantidad ? num(m.cantidad) : '—'}</td>
           <td className="n" data-label="Quedan">{num(m.quedan)}</td>{costos && <td className="n" data-label="Costo por unidad">{cop(m.costo_unitario)}</td>}<td data-label="Quién">{m.quien ?? '—'}</td></tr>)}</tbody></table></div>}
     </section>
   </>;

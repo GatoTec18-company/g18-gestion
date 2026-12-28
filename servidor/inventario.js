@@ -1,9 +1,11 @@
 'use server';
+import { redirect } from 'next/navigation';
 import { transaccion } from '@/lib/db';
 import { monto, texto } from '@/lib/entrada';
 import { hoy } from '@/lib/fechas';
 import { cop } from '@/lib/formato';
-import { aplicarCarga, leerSeriales, registrarConteo, revisarCarga } from '@/lib/inventario';
+import { anularMovimientos, apartar, meter, MOTIVOS, numeroInv, sacar } from '@/lib/inventarioMov';
+import { aplicarCarga, costoPromedio, leerSeriales, registrarConteo, revisarCarga } from '@/lib/inventario';
 import { guardarDatosProducto } from '@/lib/productos';
 import { accion, exigir } from './comun';
 
@@ -87,4 +89,133 @@ export const cargarInventario = accion('inventario', async (ctx, fd) => {
     return { ok: true, listo: true, mensaje: [r.nuevos && `${r.nuevos} ${r.nuevos === 1 ? 'producto creado' : 'productos creados'}`, r.cambian && `${r.cambian} ${r.cambian === 1 ? 'actualizado' : 'actualizados'}`].filter(Boolean).join(' y ')
       + `${r.nuevos || r.cambian ? '. ' : ''}${r.conteo ? resumen(r.conteo) : ''}` };
   }, ctx.usuario.id);
+});
+
+// ═════════ Etapa 2: entradas (EM), traslados (TR) y daños o pérdidas (AI) ═════════
+
+const corto = (v, n) => texto(v)?.slice(0, n) ?? null;
+
+// Renglones del formulario: [{ id | nuevo:{…}, cantidad, seriales, costo, estaba_en_cero }]
+async function leerRenglones(q, fd, { entra, conCosto, empresa }) {
+  let filas;
+  try { filas = JSON.parse(String(fd.get('lineas'))); } catch { filas = null; }
+  exigir(Array.isArray(filas) && filas.length, 'Agrega al menos un producto.');
+  exigir(filas.length <= 200, 'Máximo 200 productos por documento.');
+  const out = [];
+  for (const [k, f] of filas.entries()) {
+    const n = `Renglón ${k + 1}`;
+    let p;
+    if (entra && f?.nuevo) {
+      const d = new FormData();
+      for (const c of ['codigo', 'descripcion', 'precio_ref']) d.set(c, String(f.nuevo[c] ?? ''));
+      if (f.costo) d.set('costo_ref', String(f.costo));
+      if (f.nuevo.maneja_serial) d.set('maneja_serial', 'on');
+      exigir(texto(f.nuevo.descripcion), `${n}: escribe el nombre del producto nuevo.`);
+      const r = await guardarDatosProducto(q, d, { empresa, conCosto });
+      [p] = await q('select * from productos where id = $1', [r.id]);
+      f.estaba_en_cero = true;
+    } else {
+      exigir(uuid(f?.id), `${n}: elige un producto de la lista.`);
+      [p] = await q('select * from productos where id = $1', [f.id]);
+      exigir(p?.activo, `${n}: el producto no existe o está inactivo.`);
+    }
+    exigir(!out.some(x => x.p.id === p.id), `${p.descripcion} está dos veces. Déjalo en un solo renglón.`);
+    const seriales = p.maneja_serial ? (Array.isArray(f.seriales) ? f.seriales.map(String).map(s => s.trim()).filter(Boolean) : leerSeriales(f.seriales)) : null;
+    if (seriales) {
+      exigir(seriales.length, `${p.descripcion}: faltan los seriales.`);
+      exigir(new Set(seriales.map(s => s.toUpperCase())).size === seriales.length, `${p.descripcion}: hay un serial repetido.`);
+    }
+    const cantidad = seriales ? seriales.length : texto(f.cantidad) ? unidades(f.cantidad) : 0;
+    exigir(cantidad > 0, `${p.descripcion}: escribe la cantidad.`);
+    out.push({ p, cantidad, seriales, costo: conCosto ? plata(f.costo, `El costo de ${p.descripcion}`) : null, enCero: f.estaba_en_cero === true });
+  }
+  return out;
+}
+
+const nuevoDocumento = async (q, ctx, tipo, d) => {
+  const [{ n }] = await q('select siguiente_numero($1, $2) n', [ctx.empresaId, `inv_${tipo}`]);
+  const [r] = await q(`insert into inv_documentos (empresa_id, tipo, numero, fecha, destino_id, compra_id, proveedor, factura, motivo, nota, creado_por) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`,
+    [ctx.empresaId, tipo, n, hoy(), d.destino ?? null, d.compra ?? null, d.proveedor ?? null, d.factura ?? null, d.motivo ?? null, d.nota ?? null, ctx.usuario.id]);
+  return { ...r, doc: numeroInv(r) };
+};
+// Producto que nunca se ha contado y del que se sabe que no había ninguno: desde ahora lleva sus existencias al día
+const quedaContado = (q, empresa, lineas) => q(`update inventario set contado_en = now() where empresa_id = $1 and producto_id = any($2) and contado_en is null and existencias = 0`, [empresa, lineas.filter(l => l.enCero).map(l => l.p.id)]);
+
+// Llegó mercancía: de una compra en línea o de un proveedor. No registra ningún pago.
+export const recibirMercancia = accion('inventario', async (ctx, fd) => {
+  const compra = texto(fd.get('compra_id')), conCosto = ctx.puede('inventario_costos');
+  let d;
+  await transaccion(async q => {
+    let c = null;
+    if (compra) {
+      exigir(uuid(compra), 'Compra no válida.');
+      [c] = await q('select * from compras where id = $1 for update', [compra]);
+      exigir(c && c.estado !== 'cancelado', 'Esa compra no existe o está cancelada.');
+      exigir(!c.pedido_id, 'Esa compra es para un pedido de cliente: no entra a la bodega.');
+      const [ya] = await q('select tipo, numero from inv_documentos where compra_id = $1 and anulado_en is null', [compra]);
+      exigir(!ya, `Esa compra ya se recibió${ya ? ` (${numeroInv(ya)})` : ''}.`);
+    }
+    const lineas = await leerRenglones(q, fd, { entra: true, conCosto, empresa: ctx.empresaId });
+    d = await nuevoDocumento(q, ctx, 'entrada', { compra, proveedor: c ? c.tienda : corto(fd.get('proveedor'), 120), factura: c ? c.numero_pedido : corto(fd.get('factura'), 60), nota: corto(fd.get('nota'), 300) });
+    await apartar(q, [ctx.empresaId], lineas.map(l => l.p.id));
+    await quedaContado(q, ctx.empresaId, lineas);
+    for (const l of lineas) {
+      const [i] = await q('select existencias, valor, falta_costo from inventario where empresa_id = $1 and producto_id = $2', [ctx.empresaId, l.p.id]);
+      await meter(q, { empresa: ctx.empresaId, producto: l.p.id, tipo: 'entrada', cantidad: l.cantidad, costo: l.costo ?? costoPromedio(i) ?? l.p.costo_ref, seriales: l.seriales, documento: d.doc, documentoId: d.id, usuario: ctx.usuario.id });
+      // El costo de referencia queda con lo último que se pagó
+      if (l.costo !== null && l.costo !== l.p.costo_ref) await q('update productos set costo_ref = $2 where id = $1', [l.p.id, l.costo]);
+    }
+    if (c && c.estado !== 'entregado') await q(`update compras set estado = 'entregado', actualizado_en = now() where id = $1`, [c.id]);
+  }, ctx.usuario.id);
+  redirect(`/inventario/doc/${d.id}?nuevo=1`);
+});
+
+// Mercancía que una empresa le pasa a la otra, con el costo que tenía
+export const trasladarMercancia = accion('inventario', async (ctx, fd) => {
+  const destino = texto(fd.get('destino_id'));
+  exigir(uuid(destino) && destino !== ctx.empresaId && ctx.empresasCon('inventario').includes(destino), 'Elige a qué empresa va. Necesitas permiso de inventario en las dos.');
+  let d;
+  await transaccion(async q => {
+    const lineas = await leerRenglones(q, fd, { entra: false, conCosto: false, empresa: ctx.empresaId });
+    d = await nuevoDocumento(q, ctx, 'traslado', { destino, nota: corto(fd.get('nota'), 300) });
+    await apartar(q, [ctx.empresaId, destino], lineas.map(l => l.p.id));
+    await quedaContado(q, destino, lineas);
+    for (const l of lineas) {
+      const base = { producto: l.p.id, documento: d.doc, documentoId: d.id, usuario: ctx.usuario.id };
+      for (const g of await sacar(q, { ...base, empresa: ctx.empresaId, tipo: 'traslado_sale', cantidad: l.cantidad, seriales: l.seriales })) await meter(q, { ...base, ...g, empresa: destino, tipo: 'traslado_entra' });
+    }
+  }, ctx.usuario.id);
+  redirect(`/inventario/doc/${d.id}?nuevo=1`);
+});
+
+// Lo que se dañó, se perdió o se usó
+export const sacarMercancia = accion('inventario', async (ctx, fd) => {
+  const motivo = String(fd.get('motivo') ?? ''), nota = corto(fd.get('nota'), 300);
+  exigir(MOTIVOS.includes(motivo), 'Elige el motivo.');
+  exigir(motivo !== 'Otro' || nota, 'Escribe en la nota qué pasó.');
+  let d;
+  await transaccion(async q => {
+    const lineas = await leerRenglones(q, fd, { entra: false, conCosto: false, empresa: ctx.empresaId });
+    d = await nuevoDocumento(q, ctx, 'ajuste', { motivo, nota });
+    await apartar(q, [ctx.empresaId], lineas.map(l => l.p.id));
+    for (const l of lineas) await sacar(q, { empresa: ctx.empresaId, producto: l.p.id, tipo: 'ajuste', cantidad: l.cantidad, seriales: l.seriales, documento: d.doc, documentoId: d.id, nota: motivo, usuario: ctx.usuario.id });
+  }, ctx.usuario.id);
+  redirect(`/inventario/doc/${d.id}?nuevo=1`);
+});
+
+export const anularDocumentoInventario = accion('inventario', async (ctx, fd) => {
+  const id = texto(fd.get('id')), motivo = corto(fd.get('motivo'), 300);
+  exigir(uuid(id), 'Documento no válido.');
+  exigir(motivo, 'Escribe por qué se anula.');
+  let doc;
+  await transaccion(async q => {
+    const [d] = await q('select * from inv_documentos where id = $1 for update', [id]);
+    const mias = ctx.empresasCon('inventario');
+    exigir(d && mias.includes(d.empresa_id) && (!d.destino_id || mias.includes(d.destino_id)), 'Documento no encontrado.');
+    doc = numeroInv(d);
+    exigir(!d.anulado_en, `${doc} ya está anulado.`);
+    await anularMovimientos(q, { documentoId: d.id, nota: `Anulación: ${motivo}`, usuario: ctx.usuario.id });
+    await q('update inv_documentos set anulado_por = $2, anulado_en = now(), motivo_anulacion = $3 where id = $1', [d.id, ctx.usuario.id, motivo]);
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: `${doc} anulado: las existencias volvieron a como estaban.` };
 });

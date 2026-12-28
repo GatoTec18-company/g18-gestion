@@ -13,6 +13,8 @@ async function deEmpresa(q, tabla, id, empresa, nombre) {
   exigir(r && r.empresa_id === empresa, `${nombre} debe ser de la empresa que paga.`);
 }
 
+const recibida = async (q, id) => (await q('select 1 from inv_documentos where compra_id = $1 and anulado_en is null', [id])).length > 0;
+
 // Registrar desde dónde se pagó: crea el egreso en el libro de la empresa elegida
 export const pagarCompra = accion('compras', async (ctx, fd) => {
   const id = texto(fd.get('compra_id'));
@@ -78,6 +80,7 @@ export const enlazarCompraPedido = accion('compras', async (ctx, fd) => {
     const [c] = await q('select pedido_id, movimiento_id from compras where id = $1', [id]);
     exigir(c, 'Compra no encontrada.');
     if (pedido) exigir((await q('select 1 from pedidos where id = $1 and empresa_id = any($2)', [pedido, ctx.empresasCon('pedidos')])).length, 'Pedido no encontrado.');
+    if (pedido) exigir(!await recibida(q, id), 'Esta compra ya entró a la bodega: anula primero esa entrada en Inventario.');
     if (c.pedido_id && c.pedido_id !== pedido) await q(`update pedidos set orden_proveedor = null where id = $1 and orden_proveedor = (select numero_pedido from compras where id = $2)`, [c.pedido_id, id]);
     await q('update compras set pedido_id = $2, actualizado_en = now() where id = $1', [id, pedido]);
     if (c.movimiento_id) await q('update movimientos set pedido_id = $2 where id = $1', [c.movimiento_id, pedido]);
@@ -125,6 +128,7 @@ export const borrarCompra = accion('compras', async (ctx, fd) => {
     const [c] = await q('select movimiento_id from compras where id = $1', [id]);
     exigir(c, 'Compra no encontrada.');
     exigir(!c.movimiento_id, 'Primero quita el pago registrado.');
+    exigir(!await recibida(q, id), 'Esta compra ya entró a la bodega: anula primero esa entrada en Inventario.');
     await q('delete from compras where id = $1', [id]);
   }, ctx.usuario.id);
   return { ok: true, mensaje: 'Compra borrada.' };

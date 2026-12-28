@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { sql } from '@/lib/db';
 import { requerir } from '@/lib/sesion';
 import { hoy } from '@/lib/fechas';
-import { productosParaEntrega } from '@/lib/consignacion';
+import { bodegasEntrega, productosParaEntrega } from '@/lib/consignacion';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
 import LineasEntrega from '@/components/formularios/LineasEntrega';
@@ -17,7 +17,7 @@ export default async function NuevaEntrega({ searchParams }) {
   const productos = t ? await productosParaEntrega(ctx) : [];
   return (
     <>
-      <Encabezado titulo="Nueva entrega en consignación" sub="Queda como borrador: entra al inventario de la tienda cuando se autoriza" />
+      <Encabezado titulo="Nueva entrega en consignación" sub="Queda como borrador: al autorizarla sale de la bodega y entra al inventario de la tienda" />
       <p><Link href="/consignacion?tab=entregas" className="btn-sec btn-link">← Entregas</Link></p>
       <section className="caja">
         <h2>Consignatario</h2>
@@ -33,7 +33,7 @@ export default async function NuevaEntrega({ searchParams }) {
             <label>Bodega / origen<input name="bodega" maxLength={80} placeholder="Ej. Bodega principal" /></label>
             <label>Entrega<input name="entrega_nombre" maxLength={120} placeholder="Quién entrega" /></label>
             <label>Recibe<input name="recibe_nombre" maxLength={120} placeholder="Quién recibe en la tienda" /></label>
-            <LineasEntrega productos={productos} />
+            <LineasEntrega productos={productos} bodegas={bodegasEntrega(ctx, t.empresa_id)} />
             <label className="ancho">Observaciones<textarea name="observaciones" rows={2} maxLength={1000} /></label>
           </FormAccion>
           <p className="muted"><b>Precio pactado</b>: lo que la tienda nos paga por cada unidad que venda (o la base de la comisión).

@@ -22,6 +22,7 @@ const MENU = [
   ['Inventario', 'caja', [
     ['/inventario', 'Productos y existencias', 'inventario'],
     ['/inventario?tab=contar', 'Contar la bodega', 'inventario_contar'],
+    ['/inventario/nuevo?tipo=entrada', 'Llegó mercancía', 'inventario_contar'],
     ['/inventario?tab=movimientos', 'Movimientos', 'inventario'],
     ['/consignacion', 'Consignación', 'consignacion'],
     ['/consignacion?tab=entregas', 'Entregas a tiendas', 'consignacion'],

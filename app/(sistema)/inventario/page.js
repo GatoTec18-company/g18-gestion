@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { sql } from '@/lib/db';
 import { contexto } from '@/lib/sesion';
 import { cop, fecha, fechaHora, num } from '@/lib/formato';
-import { bodega, ESTADO_BODEGA, puedeVerInventario, TIPOS_MOV } from '@/lib/inventario';
+import { bodega, enlaceMov, ESTADO_BODEGA, puedeVerInventario, TIPOS_MOV } from '@/lib/inventario';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import Acciones from '@/components/ui/Acciones';
 import FormAccion from '@/components/formularios/FormAccion';
@@ -34,7 +34,7 @@ export default async function Inventario({ searchParams }) {
           <thead><tr><th>Producto</th><th>Fecha</th><th>Tipo</th><th>Documento</th><th className="n">Cambio</th><th className="n">Quedan</th>{costos && <th className="n">Costo por unidad</th>}<th>Quién</th></tr></thead>
           <tbody>{movs.map(m => (
             <tr key={m.id}><td className="t-tit"><Link href={`/inventario/${m.producto_id}`}>{m.descripcion}</Link>{m.seriales && <div className="muted">{m.seriales.join(', ')}</div>}{m.nota && <div className="muted">{m.nota}</div>}</td>
-              <td data-label="Fecha">{fechaHora(m.creado_en)}</td><td data-label="Tipo"><span className={`chip ${TIPOS_MOV[m.tipo][1]}`}>{TIPOS_MOV[m.tipo][0]}</span></td><td data-label="Documento">{m.documento}</td>
+              <td data-label="Fecha">{fechaHora(m.creado_en)}</td><td data-label="Tipo"><span className={`chip ${TIPOS_MOV[m.tipo][1]}`}>{TIPOS_MOV[m.tipo][0]}</span></td><td data-label="Documento">{enlaceMov(m, ctx) ? <Link href={enlaceMov(m, ctx)}>{m.documento}</Link> : m.documento}</td>
               <td className={`n ${m.cantidad > 0 ? 'pos' : m.cantidad < 0 ? 'neg' : ''}`} data-label="Cambio">{m.cantidad > 0 ? '+' : ''}{m.cantidad ? num(m.cantidad) : '—'}</td><td className="n" data-label="Quedan">{num(m.quedan)}</td>
               {costos && <td className="n" data-label="Costo por unidad">{cop(m.costo_unitario)}</td>}<td data-label="Quién">{m.quien ?? '—'}</td></tr>))}</tbody>
         </table></div>)}
@@ -82,7 +82,7 @@ export default async function Inventario({ searchParams }) {
               <thead><tr><th>Producto</th><th>Código</th><th>Estado</th><th className="n">Hay</th><th className="n">Avisar con</th><th className="n">En tiendas</th>{costos && <th className="n">Costo por unidad</th>}<th className="n">Precio de venta</th></tr></thead>
               <tbody>{lista.map(p => (
                 <tr key={p.id}><td className="t-tit"><Link href={`/inventario/${p.id}`}><b>{p.descripcion}</b></Link>{p.referencia && <span className="muted"> · {p.referencia}</span>}</td><td data-label="Código">{p.codigo}</td>
-                  <td data-label="Estado"><span className={`chip ${ESTADO_BODEGA[p.estado][1]}`}>{ESTADO_BODEGA[p.estado][0]}</span></td><td className="n" data-label="Hay"><b>{p.estado === 'sin' ? '—' : num(p.existencias)}</b></td>
+                  <td data-label="Estado"><span className={`chip ${ESTADO_BODEGA[p.estado][1]}`}>{ESTADO_BODEGA[p.estado][0]}</span></td><td className="n" data-label="Hay"><b>{p.estado === 'sin' && p.existencias === 0 ? '—' : num(p.existencias)}</b></td>
                   <td className="n" data-label="Avisar con">{p.minimo ?? '—'}</td><td className="n" data-label="En tiendas">{num(p.en_tiendas)}</td>
                   {costos && <td className="n" data-label="Costo por unidad">{p.falta_costo ? <span className="neg">Falta</span> : cop(p.costo ?? p.costo_ref)}</td>}<td className="n" data-label="Precio de venta">{cop(p.precio_ref)}</td></tr>))}</tbody>
             </table></div>)}
@@ -94,6 +94,7 @@ export default async function Inventario({ searchParams }) {
   }
   return <>
     <Encabezado titulo="Inventario" sub={`Bodega de ${ctx.empresa.nombre}`}>{tab === 'productos' && <Acciones excel="/api/exportar?tipo=inventario" />}</Encabezado>
+    {maneja && <div className="mover no-imprimir"><Link className="btn btn-link" href="/inventario/nuevo?tipo=entrada">Llegó mercancía</Link>{ctx.empresasCon('inventario').length > 1 && <Link className="btn-sec btn-link" href="/inventario/nuevo?tipo=traslado">Traslado entre empresas</Link>}<Link className="btn-sec btn-link" href="/inventario/nuevo?tipo=ajuste">Daño o pérdida</Link></div>}
     <div className="subnav">{tabs.map(([k, t]) => <Link key={k} href={url({ tab: k === 'productos' ? '' : k })} className={tab === k ? 'activo' : ''}>{t}</Link>)}</div>
     {cuerpo}
   </>;
