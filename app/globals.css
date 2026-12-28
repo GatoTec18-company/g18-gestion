@@ -178,8 +178,8 @@ details > summary { cursor: pointer; color: var(--marca); font-weight: 600; font
 .aviso.ok { background: var(--verde-f); color: var(--verde); }
 .aviso.error { background: var(--rojo-f); color: var(--rojo); }
 .filtros { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-.filtros a { text-decoration: none; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--borde); background: var(--tarjeta); font-size: 12px; }
-.filtros a.activo { background: var(--marca); color: var(--sobre-marca); border-color: var(--marca); }
+.filtros a, .filtros button { text-decoration: none; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--borde); background: var(--tarjeta); font-size: 12px; }
+.filtros a.activo, .filtros button.activo { background: var(--marca); color: var(--sobre-marca); border-color: var(--marca); }
 .vacio { color: var(--suave); padding: 12px 0; margin: 0; }
 
 @media (max-width: 860px) {
@@ -680,3 +680,7 @@ button.enlace { background: none; border: 0; padding: 0; font: inherit; color: v
 .linea-inv select { font: inherit; padding: 8px 10px; width: 100%; min-width: 0; border: 1px solid var(--borde); border-radius: 8px; background-color: var(--campo); color: inherit; }
 .actividad.historia li { grid-template-columns: minmax(0, 1fr); } .barra-recibo ~ .aviso:not(.ok):not(.error) { background: var(--campo); border: 1px solid var(--borde); margin-bottom: 14px; }
 .linea-inv.devuelve { margin-bottom: 12px; padding-right: 12px; }
+.cuentas-caja { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; } .cuenta-caja { border: 1px solid var(--borde); border-radius: 12px; padding: 14px; display: grid; gap: 6px; align-content: start; }
+.cuenta-caja header { display: flex; justify-content: space-between; gap: 8px; } .cuenta-caja .saldo { font-size: 24px; font-variant-numeric: tabular-nums; } .cuenta-caja p { margin: 0; font-size: 13px; color: var(--suave); } .cuenta-caja p.ambar { color: var(--ambar); } .cuenta-caja footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.billetes { display: grid; gap: 8px; max-width: 420px; margin: 12px 0; } .billetes label { display: grid; grid-template-columns: 90px minmax(0, 1fr) 110px; gap: 10px; align-items: center; } .billetes input { font: inherit; padding: 8px 10px; width: 100%; min-width: 0; } .billetes b { text-align: right; font-variant-numeric: tabular-nums; }
+.filtros button { font: inherit; font-size: 12px; color: inherit; cursor: pointer; } .filtros button.activo { color: var(--sobre-marca); }

@@ -252,7 +252,7 @@ export default async function Panel({ searchParams }) {
         <section className={`caja${verCostos ? ' ancha' : ''}`}>
           <Cab icono="meta" titulo="Estado de la caja">{nombreMes(mes)}</Cab>
           <ul className="alertas">
-            <li><Icono n="billete" /><span>Saldo en caja y bancos: <b className={saldo.saldo < 0 ? 'neg' : ''}>{cop(saldo.saldo)}</b><br /><span className="muted">Efectivo {cop(saldo.efectivo)} · Cuentas {cop(saldo.saldo - saldo.efectivo)} · al {fecha(p.corte)}</span></span></li>
+            <li><Icono n="billete" /><span>{ctx.puede('libro') ? <Link href="/caja">Saldo en caja y bancos</Link> : 'Saldo en caja y bancos'}: <b className={saldo.saldo < 0 ? 'neg' : ''}>{cop(saldo.saldo)}</b><br /><span className="muted">Efectivo {cop(saldo.efectivo)} · Cuentas {cop(saldo.saldo - saldo.efectivo)} · al {fecha(p.corte)}</span></span></li>
             {meta > 0 && <li><Icono n="meta" /><span>Meta conjunta: <b>{pct(conjunta.ventas / meta)}</b><br /><span className="muted">{cop(conjunta.ventas)} recibidos entre las dos empresas, de {cop(meta)}</span></span></li>}
             {pasados > 0 && <li><Icono n="alerta" /><span><b>{pasados} de {bols.length}</b> bolsillos gastaron más de lo que les tocó</span></li>}
             {(ped.sin_valor > 0 || ped.por_pedir > 0) && <li><Icono n="caja" /><span>Pedidos: <b>{ped.por_pedir}</b> por pedir · <b>{ped.sin_valor}</b> sin valor</span></li>}

@@ -39,6 +39,7 @@ const MENU = [
     ['/compras/nueva', 'Registrar compra', 'proveedores'],
     ['/compras', 'Compras en línea', 'compras']]],
   ['Finanzas y caja', 'billete', [
+    ['/caja', 'Caja y bancos', 'libro'],
     ['/libro', 'Libro diario', 'libro'],
     ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos'],
     ['/creditos', 'Créditos y bancos', 'creditos'],

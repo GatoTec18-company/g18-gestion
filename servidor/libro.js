@@ -67,6 +67,12 @@ export const cerrarDia = accion('libro', async (ctx, fd) => {
   return { ok: true, mensaje: cambios ? 'Total del día confirmado: quedó en el Libro diario y repartido en los bolsillos.' : 'El Libro diario ya tenía ese total.', t: Date.now() };
 });
 
+// La plata pasada entre cuentas y los ajustes por conteo se deshacen completos desde Caja y bancos
+async function deCaja(q, id, clase) {
+  exigir(clase !== 'traslado', 'Esta plata se pasó entre cuentas: se anula desde Caja y bancos.');
+  exigir(clase !== 'ajuste' || !(await q('select 1 from cuadres_caja where ajuste_id = $1', [id])).length, 'Este ajuste salió de un conteo: se quita desde Caja y bancos.');
+}
+
 // Datos de un egreso/ingreso tomados del formulario, validados contra la empresa activa
 async function datosMovimiento(q, ctx, fd) {
   // "saldo_inicial": plata con la que arranca la caja; entra pero no cuenta como venta
@@ -140,6 +146,7 @@ export const editarMovimiento = accion('libro', async (ctx, fd) => {
     exigir(!m.venta_pago_id, 'Este movimiento viene de una venta: corrígelo desde la venta.');
     exigir(!(await q('select 1 from venta_devoluciones where movimiento_id = $1', [id])).length, 'Esta plata se le devolvió a un cliente: se anula desde la devolución.');
     exigir(m.clase !== 'prestamo', 'Este movimiento es de un préstamo: se corrige desde Préstamos.');
+    await deCaja(q, id, m.clase);
     const d = await datosMovimiento(q, ctx, fd);
     await q(`update movimientos set fecha=$2, tipo=$3, cuenta_id=$4, monto=$5, concepto=$6, categoria_id=$7, bolsillo_id=$8,
                tercero_id=$9, gasto_fijo_id=$10, credito_id=$11, interes=$12 where id = $1`,
@@ -160,6 +167,7 @@ export const anularMovimiento = accion('libro', async (ctx, fd) => {
     exigir(!m.venta_pago_id, 'Este movimiento viene de una venta: anúlalo desde la venta.');
     exigir(!(await q('select 1 from venta_devoluciones where movimiento_id = $1', [id])).length, 'Esta plata se le devolvió a un cliente: se anula desde la devolución.');
     exigir(m.clase !== 'prestamo', 'Este movimiento es de un préstamo: anúlalo desde Préstamos.');
+    await deCaja(q, id, m.clase);
     await q('update cobros set movimiento_id = null where movimiento_id = $1', [id]);
     await q('update pedido_abonos set movimiento_id = null where movimiento_id = $1', [id]);
     await q('delete from movimientos where id = $1', [id]);
