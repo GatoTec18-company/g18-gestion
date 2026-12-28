@@ -22,7 +22,7 @@ export default async function Documento({ params, searchParams }) {
   const deLaEmpresa = empresasConsignacion(ctx).includes(d.empresa_id);
   const opera = ctx.empresasCon('consignacion').includes(d.empresa_id);
   const autoriza = ctx.empresasCon('consignacion_autorizar').includes(d.empresa_id);
-  const esEmpleado = !deLaEmpresa && d.tienda_usuario !== ctx.usuario.id && esEmpleadoDelDoc(ctx, d);   // empleado de la tienda: solo sus reportes
+  const esEmpleado = !deLaEmpresa && d.tienda_usuario !== ctx.usuario.id && esEmpleadoDelDoc(ctx, d);   // empleado de la tienda: solo sus reportes y devoluciones
   const esTienda = !deLaEmpresa;
   const [estado, tono] = ESTADOS_DOC[tipo][d.estado];
   const N = d.nombres;

@@ -418,7 +418,7 @@ export default async function Consignacion({ searchParams }) {
                 <input type="hidden" name="consignatario_id" value={t.id} />
                 <select name="usuario_id" defaultValue="" required><option value="" disabled>Elige su usuario…</option>
                   {usuarios.filter(u => !ocupados.has(u.id)).map(u => <option key={u.id} value={u.id}>{u.nombre}</option>)}</select></FormAccion>
-              <p className="muted">Ve los productos de la tienda con su costo y precio de venta, y reporta ventas. No ve lo que la tienda debe ni sus pagos.
+              <p className="muted">Ve los productos de la tienda con su costo y precio de venta, reporta ventas y registra devoluciones. No ve lo que la tienda debe ni sus pagos.
                 Primero créale un usuario en Configuración → Usuarios (rol Colaborador, sin permisos).</p>
             </>}
           </details>))}

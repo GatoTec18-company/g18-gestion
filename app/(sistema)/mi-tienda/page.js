@@ -5,7 +5,7 @@ import { cop, fecha, num } from '@/lib/formato';
 import { ESTADOS_DOC, lineasLibres, numeroDoc, tiendaDelEmpleado } from '@/lib/consignacion';
 import { Encabezado, Vacio } from '@/components/ui/Comunes';
 
-// Lo que ve el empleado de una tienda en consignación: la mercancía con costo y precio, y sus propios reportes de venta.
+// Lo que ve el empleado de una tienda en consignación: la mercancía con costo y precio, y sus propios reportes de venta y devoluciones.
 // Nunca ve lo que la tienda debe, sus pagos ni liquidaciones (eso es de /mi-consignacion, solo para el dueño), ni nuestro costo.
 export default async function MiTienda({ searchParams }) {
   const ctx = await contexto(searchParams);
@@ -14,11 +14,14 @@ export default async function MiTienda({ searchParams }) {
     <Encabezado titulo="Mi tienda" />
     <section className="caja"><p>Tu usuario no está ligado a ninguna tienda. Pídele al administrador que te lo habilite.</p></section>
   </>);
-  const [lineas, reportes] = await Promise.all([
+  const [lineas, reportes, devoluciones] = await Promise.all([
     lineasLibres(t.id),
     sql(`select v.id, v.numero, v.fecha, v.estado, v.motivo_rechazo, sum(l.cantidad)::int unidades, sum(l.cantidad * l.precio_venta - l.descuento + l.impuesto) total
          from consig_ventas v join consig_venta_lineas l on l.venta_id = v.id
          where v.consignatario_id = $1 and v.reportado_por = $2 group by v.id order by v.fecha desc, v.numero desc limit 100`, [t.id, ctx.usuario.id]),
+    sql(`select d.id, d.numero, d.fecha, d.estado, d.motivo, d.motivo_anulacion, sum(l.cantidad)::int unidades
+         from consig_devoluciones d join consig_devolucion_lineas l on l.devolucion_id = d.id
+         where d.consignatario_id = $1 and d.registrado_por = $2 group by d.id order by d.fecha desc, d.numero desc limit 100`, [t.id, ctx.usuario.id]),
   ]);
   const libres = lineas.reduce((s, l) => s + l.libre, 0);
   const pendientes = reportes.filter(r => r.estado === 'reportado').length;
@@ -33,7 +36,9 @@ export default async function MiTienda({ searchParams }) {
 
       <section className="caja">
         <h2>Productos</h2>
-        {libres > 0 && <p><Link prefetch={false} className="btn btn-link" href="/mi-tienda/vender">🧾 Reportar una venta</Link></p>}
+        {libres > 0 && <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Link prefetch={false} className="btn btn-link" href="/mi-tienda/vender">🧾 Reportar una venta</Link>
+          <Link prefetch={false} className="btn-sec btn-link" href="/mi-tienda/devolver">↩️ Devolver mercancía</Link></p>}
         {lineas.length === 0 ? <Vacio>La tienda no tiene mercancía disponible.</Vacio> : (
           <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>Producto</th><th className="n">Disponibles</th><th className="n">{costo}</th><th className="n">Precio de venta sugerido</th><th>Seriales</th></tr></thead>
@@ -58,6 +63,17 @@ export default async function MiTienda({ searchParams }) {
                 <td><span className={`chip ${ESTADOS_DOC.rv[r.estado][1]}`}>{ESTADOS_DOC.rv[r.estado][0]}</span>{r.estado === 'rechazado' && <div className="muted">{r.motivo_rechazo}</div>}</td></tr>))}</tbody>
           </table></div>)}
       </section>
+
+      {devoluciones.length > 0 && <section className="caja">
+        <h2>Tus devoluciones</h2>
+        <div className="tabla-cont"><table className="tarjetas">
+          <thead><tr><th>N°</th><th>Fecha</th><th className="n">Unidades</th><th>Motivo</th><th>Estado</th></tr></thead>
+          <tbody>{devoluciones.map(d => (
+            <tr key={d.id}><td className="t-tit"><Link prefetch={false} href={`/consignacion/doc/dev/${d.id}`}>{numeroDoc('DEV', d.numero)}</Link></td><td data-label="📅">{fecha(d.fecha)}</td>
+              <td className="n" data-label="Unidades">{d.unidades}</td><td className="muted">{d.motivo}</td>
+              <td><span className={`chip ${ESTADOS_DOC.dev[d.estado][1]}`}>{ESTADOS_DOC.dev[d.estado][0]}</span>{d.estado === 'anulada' && <div className="muted">{d.motivo_anulacion}</div>}</td></tr>))}</tbody>
+        </table></div>
+      </section>}
     </>
   );
 }

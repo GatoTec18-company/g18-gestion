@@ -132,7 +132,7 @@ export const guardarConsignatario = accion('consignacion', async (ctx, fd) => {
   return { ok: true, mensaje: msg };
 });
 
-// Empleados de la tienda: entran con su usuario, ven la mercancía y reportan ventas (no la cuenta de la tienda)
+// Empleados de la tienda: entran con su usuario, ven la mercancía, reportan ventas y devuelven (no ven la cuenta de la tienda)
 async function tiendaConfig(q, ctx, id) {
   const c = await registro(q, ctx, 'consignatarios', id, 'consignacion', 'Consignatario');
   exigir(ctx.empresasCon('configuracion').includes(c.empresa_id), 'Dar acceso a la app lo hace alguien con permiso de Configuración.');
@@ -539,6 +539,12 @@ export const tiendaRegistrarDevolucion = accion(null, async (ctx, fd) => {
   redirect(`/consignacion/doc/dev/${r.d.id}?nuevo=1`);
 });
 
+export const empleadoRegistrarDevolucion = accion(null, async (ctx, fd) => {
+  let r;
+  await transaccion(async q => { const c = await tiendaEmpleado(q, ctx); r = await crearDevolucion(q, ctx, c, fd, 'tienda'); }, ctx.usuario.id);
+  redirect(`/consignacion/doc/dev/${r.d.id}?nuevo=1`);
+});
+
 export const registrarDevolucion = accion('consignacion', async (ctx, fd) => {
   let r;
   await transaccion(async q => {
@@ -565,11 +571,14 @@ export const anularDevolucion = accion(null, async (ctx, fd) => {
   let doc;
   await transaccion(async q => {
     exigir(uuid(fd.get('id')), 'Devolución no válida.');
-    const [d] = await q('select d.*, c.usuario_id tienda from consig_devoluciones d join consignatarios c on c.id = d.consignatario_id where d.id = $1 for update of d', [fd.get('id')]);
+    // suya: la registró él y sigue siendo empleado de esa tienda
+    const [d] = await q(`select d.*, c.usuario_id tienda, d.registrado_por = $2 and exists (select 1 from consig_empleados x
+        where x.consignatario_id = c.id and x.usuario_id = $2 and x.activo and c.activo) suya
+      from consig_devoluciones d join consignatarios c on c.id = d.consignatario_id where d.id = $1 for update of d`, [fd.get('id'), ctx.usuario.id]);
     exigir(d && d.estado !== 'anulada', 'Devolución no encontrada o ya anulada.');
     const opera = ctx.empresasCon('consignacion').includes(d.empresa_id), autoriza = ctx.empresasCon('consignacion_autorizar').includes(d.empresa_id);
     doc = numeroDoc('DEV', d.numero);
-    if (d.estado === 'registrada') exigir(opera || autoriza || d.tienda === ctx.usuario.id, 'No tienes permiso para anular esta devolución.');
+    if (d.estado === 'registrada') exigir(opera || autoriza || d.tienda === ctx.usuario.id || d.suya, 'No tienes permiso para anular esta devolución.');
     else {
       exigir(autoriza, 'Una devolución ya recibida solo la anula quien autoriza consignación.');
       const lineas = await q('select * from consig_devolucion_lineas where devolucion_id = $1', [d.id]);
