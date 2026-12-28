@@ -86,6 +86,17 @@ async function migrar() {
   } finally { await c.end(); }
 }
 
+// Contadores (ids numéricos) al día después de cargar datos: sin esto, el siguiente registro chocaría con uno viejo
+async function contadores(c) {
+  const seqs = (await c.query(`select s.relname seq, t.relname tabla, a.attname col from pg_class s
+    join pg_depend d on d.objid = s.oid join pg_class t on t.oid = d.refobjid
+    join pg_attribute a on a.attrelid = t.oid and a.attnum = d.refobjsubid
+    where s.relkind = 'S' and s.relnamespace = 'public'::regnamespace`)).rows;
+  for (const s of seqs) {
+    await c.query(`select setval('public.${s.seq}', coalesce((select max(${pg.escapeIdentifier(s.col)}) from public.${pg.escapeIdentifier(s.tabla)}), 0) + 1, false)`);
+  }
+}
+
 async function copiar() {
   if (!process.argv.includes('--si')) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -123,14 +134,7 @@ async function copiar() {
       }
       console.log(`  ${t.table_name}: ${filas.length}`);
     }
-    // Contadores (ids numéricos) al día
-    const seqs = (await n.query(`select s.relname seq, t.relname tabla, a.attname col from pg_class s
-      join pg_depend d on d.objid = s.oid join pg_class t on t.oid = d.refobjid
-      join pg_attribute a on a.attrelid = t.oid and a.attnum = d.refobjsubid
-      where s.relkind = 'S' and s.relnamespace = 'public'::regnamespace`)).rows;
-    for (const s of seqs) {
-      await n.query(`select setval('public.${s.seq}', coalesce((select max(${pg.escapeIdentifier(s.col)}) from public.${pg.escapeIdentifier(s.tabla)}), 0) + 1, false)`);
-    }
+    await contadores(n);
     for (const x of relaciones) await n.query(`alter table ${x.tabla} add constraint ${x.nombre} ${x.def}`);
     for (const t of copiar) await n.query(`alter table ${nombre(t)} enable trigger user`);
     await n.query('commit');
@@ -262,6 +266,7 @@ async function restaurar() {
         await c.query(`insert into ${nombre} (${cols}) overriding system value select ${cols} from json_populate_recordset(null::${nombre}, $1)`, [JSON.stringify(filas.slice(i, i + 500))]);
       }
     }
+    await contadores(c);
     await c.query('commit');
     // Prueba: cada registro restaurado debe ser idéntico al del archivo
     let malas = 0, total = 0;
