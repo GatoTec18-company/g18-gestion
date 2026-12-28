@@ -113,7 +113,7 @@ export default async function Proveedores({ searchParams }) {
             <thead><tr><th>Fecha</th><th>Proveedor</th><th>Factura</th><th>Para</th><th>Vence</th><th className="n">Valor</th><th className="n">Pendiente</th><th>Estado</th><th /></tr></thead>
             <tbody>{(verTodas ? facturas : pendientes).map(f => (
               <tr key={f.id}>
-                <td className="nw" data-label="📅">{fecha(f.fecha)}</td><td className="t-tit"><b>{f.proveedor}</b>{varias && <div className="muted">de {f.empresa_corta}</div>}</td><td data-label="Factura">{f.numero ?? '—'}{f.observaciones && <div className="muted">{f.observaciones}</div>}</td>
+                <td className="nw" data-label="Fecha">{fecha(f.fecha)}</td><td className="t-tit"><b>{f.proveedor}</b>{varias && <div className="muted">de {f.empresa_corta}</div>}</td><td data-label="Factura">{f.numero ?? '—'}{f.observaciones && <div className="muted">{f.observaciones}</div>}</td>
                 <td className="muted">{DESTINO[f.destino]}</td><td className="nw" data-label="Vence">{fecha(f.fecha_vencimiento)}</td>
                 <td className="n t-mon">{cop(f.monto)}</td><td className="n" data-label="Debe">{cop(f.pendiente)}</td><td><Chip>{estado(f)}</Chip></td>
                 <td className="t-acc"><Comprobantes destino="factura" id={f.id} lista={adjuntos.filter(x => x.factura_id === f.id)} compacto />
@@ -131,7 +131,7 @@ export default async function Proveedores({ searchParams }) {
             <div className="tabla-cont"><table className="tarjetas">
               <thead><tr><th>Fecha</th><th>Proveedor</th><th>Concepto</th><th className="n">Monto</th></tr></thead>
               <tbody>{pagos.map(p => (
-                <tr key={p.id}><td data-label="📅">{fecha(p.fecha)}</td><td className="t-tit">{p.proveedor}</td><td className="t-linea">{p.concepto}<span className="muted"> · {p.cuenta}{p.cruzado ? ` · pagó ${p.pago}` : ''}</span></td><td className="n t-mon">{cop(p.monto)}</td></tr>))}
+                <tr key={p.id}><td data-label="Fecha">{fecha(p.fecha)}</td><td className="t-tit">{p.proveedor}</td><td className="t-linea">{p.concepto}<span className="muted"> · {p.cuenta}{p.cruzado ? ` · pagó ${p.pago}` : ''}</span></td><td className="n t-mon">{cop(p.monto)}</td></tr>))}
               </tbody>
             </table></div>)}
         </section>
@@ -141,7 +141,7 @@ export default async function Proveedores({ searchParams }) {
             <div className="tabla-cont"><table className="tarjetas">
               <thead><tr><th>Fecha</th><th>Concepto</th><th className="n">Monto</th></tr></thead>
               <tbody>{sinProv.map(p => (
-                <tr key={p.id}><td data-label="📅">{fecha(p.fecha)}</td><td className="t-tit"><Link href={`/libro/movimiento/${p.id}`} className="link-editar">{p.concepto}</Link></td><td className="n t-mon">{cop(p.monto)}</td></tr>))}
+                <tr key={p.id}><td data-label="Fecha">{fecha(p.fecha)}</td><td className="t-tit"><Link href={`/libro/movimiento/${p.id}`} className="link-editar">{p.concepto}</Link></td><td className="n t-mon">{cop(p.monto)}</td></tr>))}
               </tbody>
             </table></div>)}
         </section>

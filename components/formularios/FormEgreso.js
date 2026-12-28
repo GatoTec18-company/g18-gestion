@@ -40,7 +40,7 @@ export default function FormEgreso({ hoy, cuentas, bolsillos, categorias, provee
             {creditos.length > 0 && <CampoPagoCredito creditos={creditos} />}
           </div>
         </details>
-        <label className="ancho">📎 Foto o PDF del comprobante (opcional)<input type="file" name="comprobante" accept="image/*,application/pdf" /></label>
+        <label className="ancho">Foto o PDF del comprobante (opcional)<input type="file" name="comprobante" accept="image/*,application/pdf" /></label>
         <div><button className="btn" disabled={enviando}>{enviando ? 'Guardando…' : 'Registrar egreso'}</button></div>
       </div>
       {estado?.mensaje && <p className={`aviso ${estado.ok ? 'ok' : 'error'}`}>{estado.mensaje}</p>}

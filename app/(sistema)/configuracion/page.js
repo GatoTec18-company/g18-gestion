@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import { uno } from '@/lib/db';
 import { requerir } from '@/lib/sesion';
 import { mesActual } from '@/lib/fechas';
@@ -48,7 +49,7 @@ export default async function ConfigEmpresa({ searchParams }) {
         <h3 className="subt">Respaldo de los datos</h3>
         <p className="muted">Descarga una copia de todo (las dos empresas) para guardarla en tu computador o en Drive. No incluye contraseñas.
           Hazlo al menos una vez al mes, después del cierre.</p>
-        <a className="btn-sec btn-link" href="/api/respaldo" download>⬇ Descargar respaldo</a>
+        <a className="btn-sec btn-link" href="/api/respaldo" download><Icono n="descargar" /> Descargar respaldo</a>
       </>}
     </section>
   );

@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { contexto } from '@/lib/sesion';
@@ -37,8 +38,8 @@ export default async function Entrega({ params, searchParams }) {
       </Encabezado>
       <div className="no-imprimir" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
         <Link href="/consignacion?tab=entregas" className="btn-sec btn-link">← Entregas</Link>
-        <Link href={`/consignacion/entregas/${e.id}/imprimir`} className="btn-sec btn-link">🖨 Comprobante de entrega</Link>
-        {e.estado === 'recibida' && <Link href={`/consignacion/entregas/${e.id}/imprimir?doc=acta`} className="btn-sec btn-link">🖨 Acta de recepción</Link>}
+        <Link href={`/consignacion/entregas/${e.id}/imprimir`} className="btn-sec btn-link"><Icono n="imprimir" /> Comprobante de entrega</Link>
+        {e.estado === 'recibida' && <Link href={`/consignacion/entregas/${e.id}/imprimir?doc=acta`} className="btn-sec btn-link"><Icono n="imprimir" /> Acta de recepción</Link>}
       </div>
       {ctx.sp.nueva && e.estado === 'borrador' && <p className="aviso ok">Entrega {e.doc} guardada como borrador. Falta autorizarla para que entre al inventario de la tienda.</p>}
       {e.estado === 'autorizada' && <p className="aviso">La tienda todavía no ha confirmado que recibió esta mercancía.</p>}

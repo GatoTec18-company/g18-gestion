@@ -1,4 +1,5 @@
 'use client';
+import Icono from '@/components/ui/Icono';
 import { useState } from 'react';
 
 const cop = v => (v ? `$${new Intl.NumberFormat('es-CO').format(Math.round(v))}` : '—');
@@ -26,17 +27,17 @@ export default function LineasEntrega({ productos, iniciales = [] }) {
 
   return (
     <div className="ancho lineas-entrega">
-      <table className="tabla">
+      <table className="tarjetas">
         <thead><tr><th>Producto</th><th>Cantidad / seriales</th><th>Costo unitario</th><th>Precio pactado</th><th>Precio sugerido</th><th className="n">Subtotal pactado</th><th /></tr></thead>
         <tbody>
           {filas.map(f => {
             const p = porId[f.producto_id];
             return (
               <tr key={f.k}>
-                <td><select name="producto_id" value={f.producto_id} onChange={e => cambiar(f.k, 'producto_id', e.target.value)}>
+                <td className="t-tit"><select name="producto_id" value={f.producto_id} onChange={e => cambiar(f.k, 'producto_id', e.target.value)}>
                   <option value="">Elige…</option>
                   {productos.map(x => <option key={x.id} value={x.id}>{x.codigo} · {x.descripcion}{x.referencia ? ` (${x.referencia})` : ''}{x.empresa ? ` — ${x.empresa}` : ''}</option>)}</select></td>
-                <td>
+                <td data-label="Cantidad">
                   <input name="cantidad" type={p?.maneja_serial ? 'hidden' : 'text'} inputMode="numeric" value={p?.maneja_serial ? '' : f.cantidad}
                     onChange={e => cambiar(f.k, 'cantidad', e.target.value)} style={{ width: 70 }} />
                   {p?.maneja_serial
@@ -44,11 +45,11 @@ export default function LineasEntrega({ productos, iniciales = [] }) {
                     : <input type="hidden" name="seriales" value="" />}
                   {p?.maneja_serial && <div className="muted">{cant(f)} und.</div>}
                 </td>
-                <td><input name="costo" inputMode="numeric" value={f.costo} onChange={e => cambiar(f.k, 'costo', e.target.value)} style={{ width: 110 }} /></td>
-                <td><input name="pactado" inputMode="numeric" value={f.pactado} onChange={e => cambiar(f.k, 'pactado', e.target.value)} style={{ width: 110 }} placeholder="Nos paga" /></td>
-                <td><input name="sugerido" inputMode="numeric" value={f.sugerido} onChange={e => cambiar(f.k, 'sugerido', e.target.value)} style={{ width: 110 }} placeholder="Opcional" /></td>
-                <td className="n">{f.producto_id ? cop(cant(f) * num(f.pactado)) : '—'}</td>
-                <td>{filas.length > 1 && <button type="button" className="btn-sec" onClick={() => setFilas(fs => fs.filter(x => x.k !== f.k))} title="Quitar línea">✕</button>}</td>
+                <td data-label="Costo"><input name="costo" inputMode="numeric" value={f.costo} onChange={e => cambiar(f.k, 'costo', e.target.value)} style={{ width: 110 }} /></td>
+                <td data-label="Pactado"><input name="pactado" inputMode="numeric" value={f.pactado} onChange={e => cambiar(f.k, 'pactado', e.target.value)} style={{ width: 110 }} placeholder="Nos paga" /></td>
+                <td data-label="Sugerido"><input name="sugerido" inputMode="numeric" value={f.sugerido} onChange={e => cambiar(f.k, 'sugerido', e.target.value)} style={{ width: 110 }} placeholder="Opcional" /></td>
+                <td className="n" data-label="Subtotal">{f.producto_id ? cop(cant(f) * num(f.pactado)) : '—'}</td>
+                <td>{filas.length > 1 && <button type="button" className="btn-sec" onClick={() => setFilas(fs => fs.filter(x => x.k !== f.k))} title="Quitar línea"><Icono n="cerrar" /></button>}</td>
               </tr>);
           })}
         </tbody>

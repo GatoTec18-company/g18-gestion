@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import Link from 'next/link';
 import { sql } from '@/lib/db';
 import { contexto } from '@/lib/sesion';
@@ -37,8 +38,8 @@ export default async function MiTienda({ searchParams }) {
       <section className="caja">
         <h2>Productos</h2>
         {libres > 0 && <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Link prefetch={false} className="btn btn-link" href="/mi-tienda/vender">🧾 Reportar una venta</Link>
-          <Link prefetch={false} className="btn-sec btn-link" href="/mi-tienda/devolver">↩️ Devolver mercancía</Link></p>}
+          <Link prefetch={false} className="btn btn-link" href="/mi-tienda/vender"><Icono n="recibo" /> Reportar una venta</Link>
+          <Link prefetch={false} className="btn-sec btn-link" href="/mi-tienda/devolver"><Icono n="volver" /> Devolver mercancía</Link></p>}
         {lineas.length === 0 ? <Vacio>La tienda no tiene mercancía disponible.</Vacio> : (
           <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>Producto</th><th className="n">Disponibles</th><th className="n">{costo}</th><th className="n">Precio de venta sugerido</th><th>Seriales</th></tr></thead>
@@ -58,7 +59,7 @@ export default async function MiTienda({ searchParams }) {
           <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>N°</th><th>Fecha</th><th className="n">Unidades</th><th className="n">Vendido</th><th>Estado</th></tr></thead>
             <tbody>{reportes.map(r => (
-              <tr key={r.id}><td className="t-tit"><Link prefetch={false} href={`/consignacion/doc/rv/${r.id}`}>{numeroDoc('RV', r.numero)}</Link></td><td data-label="📅">{fecha(r.fecha)}</td>
+              <tr key={r.id}><td className="t-tit"><Link prefetch={false} href={`/consignacion/doc/rv/${r.id}`}>{numeroDoc('RV', r.numero)}</Link></td><td data-label="Fecha">{fecha(r.fecha)}</td>
                 <td className="n" data-label="Unidades">{r.unidades}</td><td className="n t-mon">{cop(r.total)}</td>
                 <td><span className={`chip ${ESTADOS_DOC.rv[r.estado][1]}`}>{ESTADOS_DOC.rv[r.estado][0]}</span>{r.estado === 'rechazado' && <div className="muted">{r.motivo_rechazo}</div>}</td></tr>))}</tbody>
           </table></div>)}
@@ -69,7 +70,7 @@ export default async function MiTienda({ searchParams }) {
         <div className="tabla-cont"><table className="tarjetas">
           <thead><tr><th>N°</th><th>Fecha</th><th className="n">Unidades</th><th>Motivo</th><th>Estado</th></tr></thead>
           <tbody>{devoluciones.map(d => (
-            <tr key={d.id}><td className="t-tit"><Link prefetch={false} href={`/consignacion/doc/dev/${d.id}`}>{numeroDoc('DEV', d.numero)}</Link></td><td data-label="📅">{fecha(d.fecha)}</td>
+            <tr key={d.id}><td className="t-tit"><Link prefetch={false} href={`/consignacion/doc/dev/${d.id}`}>{numeroDoc('DEV', d.numero)}</Link></td><td data-label="Fecha">{fecha(d.fecha)}</td>
               <td className="n" data-label="Unidades">{d.unidades}</td><td className="muted">{d.motivo}</td>
               <td><span className={`chip ${ESTADOS_DOC.dev[d.estado][1]}`}>{ESTADOS_DOC.dev[d.estado][0]}</span>{d.estado === 'anulada' && <div className="muted">{d.motivo_anulacion}</div>}</td></tr>))}</tbody>
         </table></div>

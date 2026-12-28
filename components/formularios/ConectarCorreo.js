@@ -16,7 +16,7 @@ export default function ConectarCorreo({ url, conectado }) {
       {estado?.mensaje && !estado.ok && <p className="aviso error">{estado.mensaje}</p>}
       {codigo && <>
         <p className="aviso ok">Listo. Copia este programa ahora: por seguridad no se vuelve a mostrar (si lo pierdes, generas otro).</p>
-        <button type="button" className="btn-sec" onClick={async () => { await navigator.clipboard.writeText(codigo); setCopiado(true); }}>{copiado ? '✓ Copiado' : '📋 Copiar programa'}</button>
+        <button type="button" className="btn-sec" onClick={async () => { await navigator.clipboard.writeText(codigo); setCopiado(true); }}>{copiado ? '✓ Copiado' : 'Copiar programa'}</button>
         <textarea readOnly value={codigo} rows={14} style={{ width: '100%', marginTop: 8, fontFamily: 'ui-monospace, monospace', fontSize: 12 }} onFocus={e => e.target.select()} />
       </>}
     </div>

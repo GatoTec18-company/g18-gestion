@@ -27,8 +27,8 @@ export default function FormVentasDia({ hoy, cuentaEfectivo, cuentasBanco, porDi
       <input type="hidden" name="cuenta_efectivo" value={cuentaEfectivo?.id ?? ''} />
       <div className="formulario ventas-dia">
         <label>Día<input type="date" name="fecha" value={fecha} onChange={e => setFecha(e.target.value)} required /></label>
-        <label>💵 Efectivo<input name="efectivo" value={ef} onChange={e => setEf(e.target.value)} inputMode="numeric" placeholder="0" /></label>
-        <label>🏦 Cuentas{cuentasBanco.length > 1 && (
+        <label>Efectivo<input name="efectivo" value={ef} onChange={e => setEf(e.target.value)} inputMode="numeric" placeholder="0" /></label>
+        <label>Cuentas{cuentasBanco.length > 1 && (
           <select name="cuenta_banco" value={banco} onChange={e => setBanco(e.target.value)} style={{ marginBottom: 4 }}>
             {cuentasBanco.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select>)}
           {cuentasBanco.length === 1 && <input type="hidden" name="cuenta_banco" value={banco} />}

@@ -15,7 +15,7 @@ export default function ConectarN8n({ conectado }) {
       {estado?.mensaje && !estado.ok && <p className="aviso error">{estado.mensaje}</p>}
       {valor && <>
         <p className="aviso ok">Cópiala ahora: por seguridad no se vuelve a mostrar (si la pierdes, generas otra).</p>
-        <button type="button" className="btn-sec" onClick={async () => { await navigator.clipboard.writeText(valor); setCopiado(true); }}>{copiado ? '✓ Copiada' : '📋 Copiar valor de Authorization'}</button>
+        <button type="button" className="btn-sec" onClick={async () => { await navigator.clipboard.writeText(valor); setCopiado(true); }}>{copiado ? '✓ Copiada' : 'Copiar valor de Authorization'}</button>
         <input readOnly value={valor} style={{ width: '100%', marginTop: 8, fontFamily: 'ui-monospace, monospace' }} onFocus={e => e.target.select()} />
       </>}
     </div>

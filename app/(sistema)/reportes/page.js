@@ -4,7 +4,6 @@ import { cop, mesVecino, nombreMes } from '@/lib/formato';
 import { Encabezado, SelectorMes } from '@/components/ui/Comunes';
 import Acciones from '@/components/ui/Acciones';
 
-const COLORES = ['#7b3f94', '#b07cc6', '#c0392b', '#1d5fa8', '#1f7a4d', '#8a5a00', '#5d5866', '#2c8c99', '#a0a0a0', '#d0d0d0'];
 const DESTINO = { mercancia: 'Mercancía para vender', pedido_cliente: 'Pedidos de clientes', activos: 'Equipos / activos', otro: 'Otro' };
 const corto = m => nombreMes(m).replace(/ \d{4}$/, '').slice(0, 3);
 
@@ -40,7 +39,7 @@ export default async function Reportes({ searchParams }) {
               {GRUPOS.filter(g => actual.porGrupo[g]).sort((a, b) => actual.porGrupo[b] - actual.porGrupo[a]).map(g => (
                 <div key={g} className="barra-h">
                   <span className="et">{g}</span>
-                  <div className="pista"><div style={{ width: `${(actual.porGrupo[g] / maxBarra) * 100}%`, background: COLORES[GRUPOS.indexOf(g)] }} /></div>
+                  <div className="pista"><div style={{ width: `${(actual.porGrupo[g] / maxBarra) * 100}%`, background: 'var(--marca)' }} /></div>
                   <span className="n">{cop(actual.porGrupo[g])}</span>
                   <span className="muted n">{actual.egresos ? Math.round(actual.porGrupo[g] / actual.egresos * 100) : 0} %</span>
                 </div>))}

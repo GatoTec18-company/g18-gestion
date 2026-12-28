@@ -57,20 +57,20 @@ export default async function Ventas({ searchParams }) {
       <section className="caja">
         <h2>{verTodas ? 'Ventas registradas' : 'Tus ventas'} <small>{ventas.length} · {cop(total)}</small></h2>
         {ventas.length === 0 ? <Vacio>No hay ventas por confirmar registradas en este mes.</Vacio> : (
-          <div className="tabla-cont"><table>
+          <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>Fecha</th>{varias && <th>Empresa</th>}<th>Factura</th><th>Producto</th><th>Cliente</th><th>Vendedor</th><th>Forma de pago</th><th className="n">Total</th><th>Estado</th></tr></thead>
             <tbody>{ventas.map(v => (
               <tr key={v.id}>
-                <td className="nw">{fecha(v.fecha)}</td>
-                {varias && <td className="muted nw">{nombreEmpresa[v.empresa_id]?.split(' ')[0]}</td>}
-                <td>{v.numero_factura ?? <span className="muted">—</span>}</td>
-                <td className="prod">{v.producto ?? <span className="muted">—</span>}</td>
-                <td>{v.cliente ?? <span className="muted">Sin cliente</span>}{v.documento && <div className="muted">CC {v.documento}</div>}</td>
-                <td>{v.vendedor ?? '—'}{verTodas && <div className="muted">registró: {v.registro}</div>}</td>
-                <td>{v.pagos.map((p, i) => <div key={i}>{FORMA[p.forma]} {(p.entidad ?? p.cuenta) && <span className="muted">({p.entidad ?? p.cuenta})</span>}
+                <td className="nw" data-label="Fecha">{fecha(v.fecha)}</td>
+                {varias && <td className="muted nw" data-label="Empresa">{nombreEmpresa[v.empresa_id]?.split(' ')[0]}</td>}
+                <td data-label="Factura">{v.numero_factura ?? <span className="muted">—</span>}</td>
+                <td className="t-tit prod">{v.producto ?? <span className="muted">—</span>}</td>
+                <td data-label="Cliente">{v.cliente ?? <span className="muted">Sin cliente</span>}{v.documento && <div className="muted">CC {v.documento}</div>}</td>
+                <td data-label="Vendedor">{v.vendedor ?? '—'}{verTodas && <div className="muted">registró: {v.registro}</div>}</td>
+                <td className="t-linea" data-label="Forma de pago">{v.pagos.map((p, i) => <div key={i}>{FORMA[p.forma]} {(p.entidad ?? p.cuenta) && <span className="muted">({p.entidad ?? p.cuenta})</span>}
                   {v.pagos.length > 1 && <> · {cop(p.monto)}</>}{p.referencia && <div className="muted">Ref. {p.referencia}</div>}</div>)}</td>
-                <td className="n"><b>{cop(v.total)}</b></td>
-                <td>{v.etapa ? <span className={`chip ${TONO[v.etapa]}`}>{ETAPA[v.etapa]}</span> : <span className="muted">—</span>}
+                <td className="n" data-label="Total"><b>{cop(v.total)}</b></td>
+                <td className="t-mon">{v.etapa ? <span className={`chip ${TONO[v.etapa]}`}>{ETAPA[v.etapa]}</span> : <span className="muted">—</span>}
                   {v.revision === 'rechazada' && v.nota_revision && <div className="muted">{v.nota_revision}</div>}</td>
               </tr>))}
             </tbody>

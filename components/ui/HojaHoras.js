@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import Link from 'next/link';
 import { cop, fecha, nombreMes } from '@/lib/formato';
 import { Vacio } from './Comunes';
@@ -26,7 +27,7 @@ export default function HojaHoras({ hoja, editable = false, quien = 'Se le debe'
             return [sep && <tr key={`m${mesF}`} className="fila-mes"><td colSpan={editable ? 8 : 7}><b>{nombreMes(mesF)}</b></td></tr>,
               f.clase === 'horas' ? (
               <tr key={f.id} className={f.pendiente ? '' : 'muted-suave'}>
-                <td className="nw" data-label="📅">{fecha(f.fecha)}{f.nota && <div className="muted">{f.nota}</div>}</td>
+                <td className="nw" data-label="Fecha">{fecha(f.fecha)}{f.nota && <div className="muted">{f.nota}</div>}</td>
                 <td data-label="Entrada">{hhmm(f.entrada) || '—'}</td><td data-label="Salida">{hhmm(f.salida) || '—'}</td>
                 <td className="n" data-label="Horas">{h(f.horas)}</td><td className="n" data-label="Valor">{cop(f.valor)}</td>
                 <td className="n" data-label="Pago">{f.pendiente ? <span className="neg">sin pagar</span> : <span className="pos">pagado</span>}</td>
@@ -35,8 +36,8 @@ export default function HojaHoras({ hoja, editable = false, quien = 'Se le debe'
                   confirmar={`¿Borrar las ${h(f.horas)} del ${fecha(f.fecha)}?`}><input type="hidden" name="id" value={f.id} /></FormAccion></td>}
               </tr>) : (
               <tr key={f.id} className="fila-pago">
-                <td className="nw" data-label="📅">{fecha(f.fecha)}</td>
-                <td colSpan={4}><b>💵 Pago</b> <span className="muted">· {f.tipo === 'caja' ? `salió de ${f.empresa}` : 'por fuera de la caja'}
+                <td className="nw" data-label="Fecha">{fecha(f.fecha)}</td>
+                <td colSpan={4}><b><Icono n="billete" /> Pago</b> <span className="muted">· {f.tipo === 'caja' ? `salió de ${f.empresa}` : 'por fuera de la caja'}
                   {f.cubre ? ` · cubre del ${fecha(f.cubre.desde)} al ${fecha(f.cubre.hasta)} (${f.cubre.dias} ${f.cubre.dias === 1 ? 'día' : 'días'}, ${h(f.cubre.horas)})` : ''}
                   {editable && f.concepto ? ` · ${f.concepto}` : ''}</span></td>
                 <td className="n pos" data-label="Pago"><b>{cop(f.monto)}</b></td>

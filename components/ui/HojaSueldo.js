@@ -33,7 +33,7 @@ export default function HojaSueldo({ p, propia = false, enlaces = false }) {
             const mes = f.fecha.slice(0, 7);
             return [(i === 0 || filas[i - 1].fecha.slice(0, 7) !== mes) && <tr key={`m${mes}`} className="fila-mes"><td colSpan={4}><b>{nombreMes(mes)}</b></td></tr>,
               <tr key={f.k} className={f.gana ? 'fila-pago' : ''}>
-                <td className="nw" data-label="📅">{fecha(f.fecha)}</td>
+                <td className="nw" data-label="Fecha">{fecha(f.fecha)}</td>
                 <td className="t-tit">{enlaces && f.id ? <Link href={`/libro/movimiento/${f.id}`} className="link-editar">{f.t}</Link> : <b>{f.t}</b>}
                   {f.d && <div className="muted">{f.d}{f.extra ? ' · no se descuenta del sueldo' : f.fuera ? ' · anterior a la cuenta, no se descuenta' : ''}</div>}</td>
                 <td className="n pos" data-label={f.gana ? 'Ganó' : undefined}>{f.gana ? cop(f.gana) : ''}</td>

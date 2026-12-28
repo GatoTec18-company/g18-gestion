@@ -98,7 +98,7 @@ export default async function Nomina({ searchParams }) {
                 return (
                   <tr key={m.id}>
                     <td><input type="checkbox" name="mov" value={m.id} defaultChecked={!!s && !porHoras} aria-label={`Ligar ${m.concepto}`} style={{ width: 'auto' }} /></td>
-                    <td className="nw" data-label="📅">{fecha(m.fecha)}</td>
+                    <td className="nw" data-label="Fecha">{fecha(m.fecha)}</td>
                     <td className="t-tit">{m.concepto}<div className="muted">{m.empresa}{porHoras ? ' · al ligarlo baja su saldo de horas: márcalo solo si ese pago no está ya en su historial' : ''}</div></td>
                     <td className="n t-mon">{cop(m.monto)}</td>
                     <td><select name={`persona_${m.id}`} defaultValue={s ?? ''} aria-label="Persona"><option value="">Elegir…</option>{activas.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></td>

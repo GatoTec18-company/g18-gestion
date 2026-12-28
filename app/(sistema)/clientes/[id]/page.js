@@ -42,7 +42,7 @@ export default async function Cliente({ params, searchParams }) {
           <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>N°</th><th>Fecha</th><th>Producto</th><th>Estado</th><th className="n">Valor</th><th className="n">Abonado</th><th className="n">Saldo</th></tr></thead>
             <tbody>{pedidos.map(p => (
-              <tr key={p.id}><td><Link href={`/pedidos/${p.id}`}>{p.numero}</Link></td><td data-label="📅">{fecha(p.fecha_pedido)}</td><td className="t-tit">{p.producto ?? '—'}</td>
+              <tr key={p.id}><td><Link href={`/pedidos/${p.id}`}>{p.numero}</Link></td><td data-label="Fecha">{fecha(p.fecha_pedido)}</td><td className="t-tit">{p.producto ?? '—'}</td>
                 <td><Chip>{ESTADOS[p.estado]}</Chip></td>
                 <td className="n t-mon">{cop(p.valor)}</td><td className="n" data-label="Abonó">{cop(p.abonado)}</td><td className="n" data-label="Debe">{cop(p.saldo)}</td></tr>))}
             </tbody>
@@ -55,7 +55,7 @@ export default async function Cliente({ params, searchParams }) {
           <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>Fecha</th><th>Factura</th><th>Producto</th><th>Entidad</th><th>Etapa</th><th className="n">Valor</th><th className="n">Pendiente</th></tr></thead>
             <tbody>{ventas.map(v => (
-              <tr key={v.venta_pago_id}><td data-label="📅">{fecha(v.fecha_venta)}</td><td data-label="Factura">{v.numero_factura ?? '—'}</td><td className="t-tit">{v.producto ?? '—'}</td><td>{v.entidad ?? v.forma}</td>
+              <tr key={v.venta_pago_id}><td data-label="Fecha">{fecha(v.fecha_venta)}</td><td data-label="Factura">{v.numero_factura ?? '—'}</td><td className="t-tit">{v.producto ?? '—'}</td><td>{v.entidad ?? v.forma}</td>
                 <td><Chip>{ETAPAS[v.etapa] ?? v.etapa}</Chip></td>
                 <td className="n t-mon">{cop(v.monto)}</td><td className="n" data-label="Pendiente">{cop(v.pendiente)}</td></tr>))}
             </tbody>

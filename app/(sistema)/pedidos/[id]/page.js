@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import Link from 'next/link';
 import AvisarCliente from '@/components/ui/AvisarCliente';
 import Comprobantes from '@/components/ui/Comprobantes';
@@ -13,7 +14,7 @@ import { abonarPedido, actualizarPedido, anularAbono, guardarItem, pagarProveedo
 import CancelarPedido from '@/components/formularios/CancelarPedido';
 import { MOTIVOS_CANCELACION } from '@/lib/cancelacion';
 
-const COMPRA = { pedido: '🧾 pedido hecho', enviado: '🚚 enviado', entregado: '📦 llegó a la tienda', cancelado: '✖ cancelado' };
+const COMPRA = { pedido: 'pedido hecho', enviado: 'enviado', entregado: 'llegó a la tienda', cancelado: 'cancelado' };
 const ESTADOS = [['por_pedir', 'Por pedir'], ['pedido', 'Pedido'], ['en_camino', 'En camino'], ['recibido_en_tienda', 'Recibido en tienda'], ['entregado', 'Entregado'], ['cancelado', 'Cancelado']];
 
 export default async function Pedido({ params, searchParams }) {
@@ -76,7 +77,7 @@ export default async function Pedido({ params, searchParams }) {
 
       {cancelado && (
         <section className="caja aviso-cancelado">
-          <h2>✖ Pedido cancelado {p.cancelado_en && <small>el {fecha(p.cancelado_en)}{p.cancelado_por_nombre ? ` por ${p.cancelado_por_nombre}` : ''}</small>}</h2>
+          <h2>Pedido cancelado {p.cancelado_en && <small>el {fecha(p.cancelado_en)}{p.cancelado_por_nombre ? ` por ${p.cancelado_por_nombre}` : ''}</small>}</h2>
           <p style={{ margin: '0 0 6px' }}><b>Motivo:</b> {MOTIVOS_CANCELACION[p.motivo_cancelacion] ?? 'sin motivo registrado'}{p.nota_cancelacion ? ` · ${p.nota_cancelacion}` : ''}</p>
           {p.abonos_cancelacion && <p style={{ margin: '0 0 10px' }}><b>Abonos:</b> {DESTINO_ABONOS[p.abonos_cancelacion]}.</p>}
           <FormAccion action={reactivarPedido} boton="Reactivar pedido" className="mini" limpiar={false}
@@ -101,7 +102,7 @@ export default async function Pedido({ params, searchParams }) {
           </FormAccion>
           {compras.length > 0 ? compras.map(c => (
             <p key={c.numero_pedido ?? c.tienda} className="muted" style={{ marginTop: 10 }}>
-              🛒 Comprado en <b>{c.tienda}</b>{c.numero_pedido ? ` · orden ${c.numero_pedido}` : ''} · {COMPRA[c.estado]}
+              <Icono n="carrito" /> Comprado en <b>{c.tienda}</b>{c.numero_pedido ? ` · orden ${c.numero_pedido}` : ''} · {COMPRA[c.estado]}
               {c.entrega_estimada && c.estado !== 'entregado' ? ` · llega a la tienda el ${fecha(c.entrega_estimada)}` : ''}
               {verCostos && c.total ? ` · costó ${cop(c.total)}` : ''}
               {verCostos && (c.movimiento_id || c.pago_aparte ? ' · pago registrado' : ' · falta registrar el pago en Compras')}
@@ -158,7 +159,7 @@ export default async function Pedido({ params, searchParams }) {
 
       {!cancelado && p.estado !== 'entregado' && (
         <details className="caja cancelar-pedido">
-          <summary><b>✖ Cancelar pedido</b> <span className="muted">· no se consiguió el producto, el cliente se arrepintió…</span></summary>
+          <summary><b><Icono n="cerrar" /> Cancelar pedido</b> <span className="muted">· no se consiguió el producto, el cliente se arrepintió…</span></summary>
           <CancelarPedido pedido={p.id} abonado={Number(p.abonado) || 0} puedeDevolver={ctx.puede('libro')} cuentas={cuentas} bolsillos={bolsillos}
             cuentaInicial={efectivo} hoy={hoyCol} compraActiva={compraActiva} />
           <p className="muted">La devolución sale de la caja de <b>{ctx.empresa.nombre}</b> y queda en el Libro diario como “Devoluciones a clientes”. Si te equivocas, puedes reactivar el pedido.</p>
@@ -180,10 +181,10 @@ export default async function Pedido({ params, searchParams }) {
           <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>Fecha</th><th>Concepto</th><th>Medio / cuenta</th><th>Registró</th><th className="n">Entra</th><th className="n">Sale</th><th /></tr></thead>
             <tbody>{historial.map((m, i) => (
-              <tr key={i}><td data-label="📅">{fecha(m.fecha)}</td><td className="t-tit">{m.concepto}</td><td>{m.cuenta ?? '—'}</td><td data-label="Registró">{m.quien ?? '—'}</td>
+              <tr key={i}><td data-label="Fecha">{fecha(m.fecha)}</td><td className="t-tit">{m.concepto}</td><td>{m.cuenta ?? '—'}</td><td data-label="Registró">{m.quien ?? '—'}</td>
                 <td className="n pos t-mon">{m.sentido === 'entra' ? `+${cop(m.monto)}` : ''}</td><td className="n t-mon">{m.sentido === 'sale' ? `−${cop(m.monto)}` : ''}</td>
                 <td className="t-acc">{m.abono_id ? (<div className="fila-botones">
-                  <Link href={`/pedidos/${p.id}/recibo/${m.abono_id}`} className="btn-sec btn-link mini-btn">🧾 Recibo</Link>
+                  <Link href={`/pedidos/${p.id}/recibo/${m.abono_id}`} className="btn-sec btn-link mini-btn"><Icono n="recibo" /> Recibo</Link>
                   <FormAccion action={anularAbono} boton="Anular" className="mini" limpiar={false} confirmar="¿Anular este abono?">
                     <input type="hidden" name="abono_id" value={m.abono_id} />
                   </FormAccion></div>) : m.mov_id ? <Link href={`/libro/movimiento/${m.mov_id}`} className="muted">corregir</Link> : null}</td></tr>))}

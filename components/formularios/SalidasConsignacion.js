@@ -25,7 +25,7 @@ export default function SalidasConsignacion({ lineas, modo }) {
   if (!lineas.length) return <p className="vacio ancho">No hay mercancía libre en la tienda.</p>;
   return (
     <div className="ancho tabla-cont salidas">
-      <table>
+      <table className="tarjetas">
         <thead><tr>
           <th>Producto</th><th>Entrega</th><th className="n">{modo === 'conteo' ? 'Según sistema' : 'Libre'}</th>
           {modo === 'venta' && <><th>Vendidas</th><th>Precio de venta (und.)</th><th>Descuento</th><th>Impuesto</th><th className="n">Total</th></>}
@@ -40,10 +40,10 @@ export default function SalidasConsignacion({ lineas, modo }) {
           const c = cant(l);
           return (
             <tr key={id}>
-              <td>{l.codigo} · {l.descripcion}<input type="hidden" name="linea" value={id} />
+              <td className="t-tit">{l.codigo} · {l.descripcion}<input type="hidden" name="linea" value={id} />
                 {modo === 'conteo' && <input type="hidden" name={`x_${id}`} value={l.libre} />}</td>
-              <td>{l.doc}</td><td className="n">{l.libre}</td>
-              {modo !== 'conteo' && <td>
+              <td data-label="Entrega">{l.doc}</td><td className="n" data-label={modo === 'conteo' ? 'Según sistema' : 'Libre'}>{l.libre}</td>
+              {modo !== 'conteo' && <td className="t-linea" data-label={modo === 'venta' ? 'Vendidas' : 'Devuelve'}>
                 {l.maneja_serial
                   ? <div className="seriales">{series.map(s => (
                       <label key={s} className="mini"><input type="checkbox" name={`s_${id}`} value={s} checked={Boolean(v[`s_${id}|${s}`])}
@@ -51,26 +51,26 @@ export default function SalidasConsignacion({ lineas, modo }) {
                   : <input name={`c_${id}`} inputMode="numeric" value={val(`c_${id}`)} onChange={e => set(`c_${id}`, e.target.value)} style={{ width: 70 }} placeholder="0" />}
               </td>}
               {modo === 'venta' && <>
-                <td><input name={`p_${id}`} inputMode="numeric" value={val(`p_${id}`, l.precio_sugerido ? String(l.precio_sugerido) : '')} onChange={e => set(`p_${id}`, e.target.value)} style={{ width: 110 }} /></td>
-                <td><input name={`d_${id}`} inputMode="numeric" value={val(`d_${id}`)} onChange={e => set(`d_${id}`, e.target.value)} style={{ width: 90 }} placeholder="0" /></td>
-                <td><input name={`i_${id}`} inputMode="numeric" value={val(`i_${id}`)} onChange={e => set(`i_${id}`, e.target.value)} style={{ width: 90 }} placeholder="0" /></td>
-                <td className="n">{c ? cop(c * num(val(`p_${id}`, l.precio_sugerido ?? '')) - num(val(`d_${id}`)) + num(val(`i_${id}`))) : '—'}</td>
+                <td data-label="Precio de venta"><input name={`p_${id}`} inputMode="numeric" value={val(`p_${id}`, l.precio_sugerido ? String(l.precio_sugerido) : '')} onChange={e => set(`p_${id}`, e.target.value)} style={{ width: 110 }} /></td>
+                <td data-label="Descuento"><input name={`d_${id}`} inputMode="numeric" value={val(`d_${id}`)} onChange={e => set(`d_${id}`, e.target.value)} style={{ width: 90 }} placeholder="0" /></td>
+                <td data-label="Impuesto"><input name={`i_${id}`} inputMode="numeric" value={val(`i_${id}`)} onChange={e => set(`i_${id}`, e.target.value)} style={{ width: 90 }} placeholder="0" /></td>
+                <td className="n" data-label="Total">{c ? cop(c * num(val(`p_${id}`, l.precio_sugerido ?? '')) - num(val(`d_${id}`)) + num(val(`i_${id}`))) : '—'}</td>
               </>}
               {modo === 'devolucion' && <>
-                <td><select name={`e_${id}`} value={val(`e_${id}`, 'bueno')} onChange={e => set(`e_${id}`, e.target.value)}>
+                <td data-label="Estado"><select name={`e_${id}`} value={val(`e_${id}`, 'bueno')} onChange={e => set(`e_${id}`, e.target.value)}>
                   <option value="bueno">Buen estado</option><option value="averiado">Averiado</option><option value="incompleto">Incompleto</option></select></td>
-                <td><input name={`n_${id}`} maxLength={200} value={val(`n_${id}`)} onChange={e => set(`n_${id}`, e.target.value)} /></td>
+                <td className="t-linea" data-label="Nota"><input name={`n_${id}`} maxLength={200} value={val(`n_${id}`)} onChange={e => set(`n_${id}`, e.target.value)} /></td>
               </>}
               {modo === 'conteo' && <>
-                <td>{l.maneja_serial
+                <td className="t-linea" data-label="Contado">{l.maneja_serial
                   ? <div className="seriales"><span className="muted">Marca los que faltan:</span>{series.map(s => (
                       <label key={s} className="mini"><input type="checkbox" name={`s_${id}`} value={s} checked={Boolean(v[`s_${id}|${s}`])}
                         onChange={e => set(`s_${id}|${s}`, e.target.checked)} style={{ width: 'auto' }} /> {s}</label>))}</div>
                   : <input name={`f_${id}`} inputMode="numeric" value={val(`f_${id}`, String(l.libre))} onChange={e => set(`f_${id}`, e.target.value)} style={{ width: 70 }} />}</td>
-                <td className={`n ${dif < 0 ? 'neg' : dif > 0 ? 'pos' : ''}`}>{dif > 0 ? `+${dif}` : dif}</td>
-                <td>{dif < 0 ? <select name={`t_${id}`} value={val(`t_${id}`, 'cobro')} onChange={e => set(`t_${id}`, e.target.value)}>
+                <td data-label="Diferencia" className={`n ${dif < 0 ? 'neg' : dif > 0 ? 'pos' : ''}`}>{dif > 0 ? `+${dif}` : dif}</td>
+                <td data-label="Faltante">{dif < 0 ? <select name={`t_${id}`} value={val(`t_${id}`, 'cobro')} onChange={e => set(`t_${id}`, e.target.value)}>
                   <option value="cobro">Se le cobra a la tienda</option><option value="ajuste">Lo asumimos (pérdida)</option></select> : <span className="muted">—</span>}</td>
-                <td><input name={`n_${id}`} maxLength={200} value={val(`n_${id}`)} onChange={e => set(`n_${id}`, e.target.value)} /></td>
+                <td className="t-linea" data-label="Nota"><input name={`n_${id}`} maxLength={200} value={val(`n_${id}`)} onChange={e => set(`n_${id}`, e.target.value)} /></td>
               </>}
             </tr>);
         })}</tbody>

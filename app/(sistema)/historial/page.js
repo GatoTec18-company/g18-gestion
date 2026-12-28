@@ -75,7 +75,7 @@ export default async function Historial({ searchParams }) {
               const cb = f.accion === 'UPDATE' ? cambios(f.antes, f.despues) : [];
               return (
                 <tr key={f.id}>
-                  <td className="nw muted" data-label="🕒">{new Date(f.fecha).toLocaleString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
+                  <td className="nw muted" data-label="Hora">{new Date(f.fecha).toLocaleString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
                   <td className="t-tit">{f.quien}</td>
                   <td className={`t-mon ${tono}`}>{verbo}</td>
                   <td data-label="En">{TABLAS[f.tabla] ?? f.tabla}</td>

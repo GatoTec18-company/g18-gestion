@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { sql, uno } from '@/lib/db';
@@ -95,7 +96,7 @@ export default async function Recaudo({ params, searchParams }) {
       <section className="caja no-imprimir">
         <h2>Comprobante del pago</h2>
         {deLaEmpresa ? <Comprobantes destino="consig_recaudo" id={r.id} lista={adjuntos} puedeQuitar={opera && r.estado === 'reportado'} />
-          : adjuntos.length ? adjuntos.map(a => <div key={a.id}><a href={`/api/comprobante/${a.id}`} target="_blank" rel="noreferrer">📎 {a.nombre}</a></div>) : <p className="muted">Sin comprobante.</p>}
+          : adjuntos.length ? adjuntos.map(a => <div key={a.id}><a href={`/api/comprobante/${a.id}`} target="_blank" rel="noreferrer"><Icono n="clip" /> {a.nombre}</a></div>) : <p className="muted">Sin comprobante.</p>}
       </section>
     </>
   );

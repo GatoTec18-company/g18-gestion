@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import Link from 'next/link';
 import { contexto } from '@/lib/sesion';
 import { alertas } from '@/lib/alertas';
@@ -11,7 +12,7 @@ export default async function Alertas({ searchParams }) {
   return (
     <>
       <Encabezado titulo="Alertas" sub={`${ctx.empresa.nombre} · ${rojas ? `${rojas} vencida${rojas === 1 ? '' : 's'}` : 'nada vencido'} · avisa con 5 días de anticipación`}>
-        <Link href="/mi-cuenta#avisos" className="btn-sec btn-link">🔔 Recibirlas en el teléfono</Link>
+        <Link href="/mi-cuenta#avisos" className="btn-sec btn-link"><Icono n="campana" /> Recibirlas en el teléfono</Link>
       </Encabezado>
       <section className="caja">
         <ListaAlertas lista={lista} />

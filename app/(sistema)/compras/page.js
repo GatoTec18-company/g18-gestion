@@ -8,7 +8,7 @@ import { Encabezado, Vacio } from '@/components/ui/Comunes';
 import FormAccion from '@/components/formularios/FormAccion';
 import { borrarCompra, enlazarCompraPedido, guardarCompra, marcarVariasYaRegistradas, marcarYaRegistrada, pagarCompra, quitarPagoCompra } from '@/servidor/compras';
 
-const ESTADO = { pedido: ['🧾 Pedido', 'gris'], enviado: ['🚚 Enviado', 'azul'], entregado: ['📦 Entregado', 'verde'], cancelado: ['✖ Cancelado', 'rojo'] };
+const ESTADO = { pedido: ['Pedido', 'gris'], enviado: ['Enviado', 'azul'], entregado: ['Entregado', 'verde'], cancelado: ['Cancelado', 'rojo'] };
 const etiquetaPedido = p => `${p.numero} · ${p.producto ?? ''}${p.cliente ? ` · ${p.cliente}` : ''}${p.estado === 'por_pedir' ? ' (por pedir)' : ''}`;
 const VISTAS = [['pagar', 'Por registrar pago'], ['camino', 'En camino'], ['todas', 'Todas']];
 

@@ -71,21 +71,21 @@ export default async function Seguimiento({ searchParams }) {
 
       <section className="caja">
         <h2>Por entidad</h2>
-        <div className="tabla-cont"><table>
+        <div className="tabla-cont"><table className="tarjetas">
           <thead><tr><th>Entidad</th><th>Paga a</th><th className="n">Ventas</th><th className="n">Vendido</th>
             <th className="n">Pendiente de pago</th><th className="n">Pagado, falta factura</th><th className="n">Vencidas</th></tr></thead>
           <tbody>{entidades.map(x => (
             <tr key={x.nombre}>
-              <td><b>{x.nombre}</b></td>
-              <td className="muted">{x.regla === 'sin_fecha' ? REGLA.sin_fecha : x.regla === 'dia_fijo_mes'
+              <td className="t-tit"><b>{x.nombre}</b></td>
+              <td className="muted" data-label="Paga a">{x.regla === 'sin_fecha' ? REGLA.sin_fecha : x.regla === 'dia_fijo_mes'
                 ? `día ${x.valor} del mes siguiente (corte ${x.dia_corte})` : `${x.valor} ${REGLA[x.regla]}`}</td>
-              <td className="n">{x.n}</td><td className="n">{cop(x.vendido)}</td>
-              <td className="n">{cop(x.pendiente)}</td><td className="n">{cop(x.por_facturar)}</td>
-              <td className={`n ${x.vencidas ? 'neg' : ''}`}>{x.vencidas}</td>
+              <td className="n" data-label="Ventas">{x.n}</td><td className="n" data-label="Vendido">{cop(x.vendido)}</td>
+              <td className="n" data-label="Pendiente de pago">{cop(x.pendiente)}</td><td className="n" data-label="Pagado, falta factura">{cop(x.por_facturar)}</td>
+              <td className={`n ${x.vencidas ? 'neg' : ''}`} data-label="Vencidas">{x.vencidas}</td>
             </tr>))}
           </tbody>
-          <tfoot><tr><td>Total</td><td /><td className="n">{t('n')}</td><td className="n">{cop(t('vendido'))}</td>
-            <td className="n">{cop(t('pendiente'))}</td><td className="n">{cop(t('por_facturar'))}</td><td className="n">{t('vencidas')}</td></tr></tfoot>
+          <tfoot><tr><td className="t-tit">Total</td><td data-label="Paga a" /><td className="n" data-label="Ventas">{t('n')}</td><td className="n" data-label="Vendido">{cop(t('vendido'))}</td>
+            <td className="n" data-label="Pendiente de pago">{cop(t('pendiente'))}</td><td className="n" data-label="Pagado, falta factura">{cop(t('por_facturar'))}</td><td className="n" data-label="Vencidas">{t('vencidas')}</td></tr></tfoot>
         </table></div>
       </section>
 

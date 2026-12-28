@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import Link from 'next/link';
 import Acciones from '@/components/ui/Acciones';
 import { sql } from '@/lib/db';
@@ -20,9 +21,9 @@ function TablaEgresos({ filas }) {
       <thead><tr><th>Fecha</th><th>Motivo <span className="muted">(toca para corregir)</span></th><th>Bolsillo</th><th>Categoría</th><th className="n">Monto</th></tr></thead>
       <tbody>{filas.map(m => (
         <tr key={m.id}>
-          <td className="nw" data-label="📅">{fecha(m.fecha).slice(0, 5)}</td>
-          <td className="t-tit"><Link href={`/libro/movimiento/${m.id}`} className="link-editar" title="Corregir o anular">{m.concepto}</Link>{m.adjuntos > 0 && <Link href={`/libro/movimiento/${m.id}`} className="clip" title="Tiene comprobante">📎{m.adjuntos > 1 ? m.adjuntos : ''}</Link>}{(m.tercero || m.gasto_fijo || m.pedido || m.persona || m.cuenta_si_varias) &&
-            <div className="muted">{[m.cuenta_si_varias, m.tercero, m.gasto_fijo, m.pedido, m.persona && `👷 ${m.persona}`].filter(Boolean).join(' · ')}</div>}</td>
+          <td className="nw" data-label="Fecha">{fecha(m.fecha).slice(0, 5)}</td>
+          <td className="t-tit"><Link href={`/libro/movimiento/${m.id}`} className="link-editar" title="Corregir o anular">{m.concepto}</Link>{m.adjuntos > 0 && <Link href={`/libro/movimiento/${m.id}`} className="clip" title="Tiene comprobante"><Icono n="clip" /> {m.adjuntos > 1 ? m.adjuntos : ''}</Link>}{(m.tercero || m.gasto_fijo || m.pedido || m.persona || m.cuenta_si_varias) &&
+            <div className="muted">{[m.cuenta_si_varias, m.tercero, m.gasto_fijo, m.pedido, m.persona && `${m.persona}`].filter(Boolean).join(' · ')}</div>}</td>
           <td data-label="Bolsillo">{m.bolsillo}</td>
           <td className="muted">{m.categoria ?? '—'}</td>
           <td className="n t-mon">{cop(m.monto)}</td>
@@ -120,7 +121,7 @@ export default async function Libro({ searchParams }) {
         <section className="caja">
           <h2>Ventas por día <small>toca un día para editarlo</small></h2>
           <div className="tabla-cont tabla-dias"><table>
-            <thead><tr><th>Día</th><th className="n">💵 Efectivo</th><th className="n">🏦 Cuentas</th><th className="n">Total</th></tr></thead>
+            <thead><tr><th>Día</th><th className="n"><Icono n="billete" /> Efectivo</th><th className="n"><Icono n="banco" /> Cuentas</th><th className="n">Total</th></tr></thead>
             <tbody>{filas.filter(x => !x.futuro || x.ef || x.bc).map(x => (
               <tr key={x.f} className={x.f === diaElegido ? 'fila-activa' : ''}>
                 <td className="nw"><Link href={`/libro?mes=${mes}&dia=${x.f}`}>{x.sem} {x.dia}</Link></td>
@@ -137,12 +138,12 @@ export default async function Libro({ searchParams }) {
       <h2 className="seccion">Egresos: gastos y pagos</h2>
       <div className="dos">
         <section className="caja">
-          <h2>💵 Pagos en efectivo <small>{cop(egEf.reduce((s, x) => s + x.monto, 0))} este mes</small></h2>
+          <h2>Pagos en efectivo <small>{cop(egEf.reduce((s, x) => s + x.monto, 0))} este mes</small></h2>
           <FormEgreso {...comunes} cuentas={cuentasEfectivo} />
           <TablaEgresos filas={egEf} />
         </section>
         <section className="caja">
-          <h2>🏦 Pagos desde cuentas <small>{cop(egBc.reduce((s, x) => s + x.monto, 0))} este mes</small></h2>
+          <h2>Pagos desde cuentas <small>{cop(egBc.reduce((s, x) => s + x.monto, 0))} este mes</small></h2>
           <FormEgreso {...comunes} cuentas={cuentasBanco} />
           <TablaEgresos filas={egBc} />
         </section>
@@ -150,7 +151,7 @@ export default async function Libro({ searchParams }) {
 
       <h2 className="seccion">Bolsillos</h2>
       <div className="dos">
-        {[['efectivo', '💵 Efectivo'], ['cuentas', '🏦 Cuentas']].map(([medio, titulo]) => {
+        {[['efectivo', 'Efectivo'], ['cuentas', 'Cuentas']].map(([medio, titulo]) => {
           const r = bol(medio);
           const t = k => r.reduce((s, x) => s + x[k], 0);
           return (
@@ -182,7 +183,7 @@ export default async function Libro({ searchParams }) {
               <div className="tabla-cont" style={{ marginTop: 12 }}><table className="tarjetas">
                 <thead><tr><th>Fecha</th><th>Concepto</th><th>Cuenta</th><th>Bolsillo</th><th className="n">Entra</th><th className="n">Sale</th></tr></thead>
                 <tbody>{otros.map(x => (
-                  <tr key={x.id}><td data-label="📅">{fecha(x.fecha)}</td><td className="t-tit"><Link href={`/libro/movimiento/${x.id}`} className="link-editar">{x.concepto}</Link><div className="muted">{x.clase.replace('_', ' ')}</div></td>
+                  <tr key={x.id}><td data-label="Fecha">{fecha(x.fecha)}</td><td className="t-tit"><Link href={`/libro/movimiento/${x.id}`} className="link-editar">{x.concepto}</Link><div className="muted">{x.clase.replace('_', ' ')}</div></td>
                     <td>{x.cuenta}</td><td data-label="Bolsillo">{x.bolsillo ?? <span className="muted">repartido</span>}</td>
                     <td className="n pos t-mon">{x.tipo === 'ingreso' ? `+${cop(x.monto)}` : ''}</td><td className="n t-mon">{x.tipo === 'egreso' ? cop(x.monto) : ''}</td></tr>))}
                 </tbody>

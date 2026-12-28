@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import Link from 'next/link';
 import Acciones from '@/components/ui/Acciones';
 import { sql } from '@/lib/db';
@@ -86,7 +87,7 @@ export default async function Creditos({ searchParams }) {
                 <tr key={c.id} className={c.activo ? '' : 'muted'}>
                   <td className="t-tit"><b>{c.entidad}</b>{c.descripcion && <div className="muted">{c.descripcion}</div>}
                     {varias && <div className="muted">de {c.empresa_corta}</div>}
-                    <Link href={`/creditos?editar=${c.id}#editar`} className="btn-sec btn-link mini" scroll={false}>✏️ Editar</Link></td>
+                    <Link href={`/creditos?editar=${c.id}#editar`} className="btn-sec btn-link mini" scroll={false}><Icono n="editar" /> Editar</Link></td>
                   <td className="muted">{TIPO[c.tipo]}</td>
                   <td className="n" data-label="Debía">{cop(c.saldo_inicial)}<div className="muted">{fecha(c.fecha_inicial)}</div></td>
                   <td className="n" data-label="+ Cargos">{cop(c.cargos)}</td><td className="n" data-label="− Capital">{cop(c.pagado)}{c.intereses > 0 && <div className="muted">+ {cop(c.intereses)} intereses</div>}</td>
@@ -119,7 +120,7 @@ export default async function Creditos({ searchParams }) {
             {varias && <label>¿De qué empresa es?<select name="empresa_id" defaultValue={empresa.id}>
               {ctx.empresas.filter(x => ids.includes(x.id)).map(x => <option key={x.id} value={x.id}>{x.nombre}</option>)}</select></label>}
             <CamposCredito c={{ fecha_inicial: `${mes}-01` }} /></FormAccion>
-          {creditos.length > 0 && <p className="muted">Para cambiar un crédito que ya existe (cuota, tasa, “la cuota cambia cada mes”…), toca <b>✏️ Editar</b> en la tabla de arriba.</p>}
+          {creditos.length > 0 && <p className="muted">Para cambiar un crédito que ya existe (cuota, tasa, “la cuota cambia cada mes”…), toca <b><Icono n="editar" /> Editar</b> en la tabla de arriba.</p>}
         </section>
         <section className="caja">
           <h2>Aumentó la deuda</h2>
@@ -142,7 +143,7 @@ export default async function Creditos({ searchParams }) {
             <div className="tabla-cont"><table className="tarjetas">
               <thead><tr><th>Fecha</th><th>Crédito</th><th>Concepto</th><th className="n">Monto</th><th className="n">Intereses</th></tr></thead>
               <tbody>{pagos.map(p => (
-                <tr key={p.id}><td data-label="📅">{fecha(p.fecha)}</td><td className="t-tit">{p.entidad}</td><td className="t-linea">{p.otra ? <>{p.concepto}<span className="muted"> · pagó {p.pago_desde}</span></> : <Link href={`/libro/movimiento/${p.id}`} className="link-editar">{p.concepto}</Link>}</td><td className="n t-mon">{cop(p.monto)}</td>
+                <tr key={p.id}><td data-label="Fecha">{fecha(p.fecha)}</td><td className="t-tit">{p.entidad}</td><td className="t-linea">{p.otra ? <>{p.concepto}<span className="muted"> · pagó {p.pago_desde}</span></> : <Link href={`/libro/movimiento/${p.id}`} className="link-editar">{p.concepto}</Link>}</td><td className="n t-mon">{cop(p.monto)}</td>
                   <td className="n" data-label="Intereses">{p.interes == null ? <span className="muted">sin dato</span> : cop(p.interes)}</td></tr>))}
               </tbody>
             </table></div>)}
@@ -153,7 +154,7 @@ export default async function Creditos({ searchParams }) {
             <div className="tabla-cont"><table className="tarjetas">
               <thead><tr><th>Fecha</th><th>Crédito</th><th>Concepto</th><th className="n">Valor</th><th /></tr></thead>
               <tbody>{cargos.map(g => (
-                <tr key={g.id}><td data-label="📅">{fecha(g.fecha)}</td><td className="t-tit">{g.entidad}</td><td className="t-linea">{g.concepto}<span className="muted"> · {DESTINO[g.destino]}</span></td><td className="n t-mon">{cop(g.monto)}</td>
+                <tr key={g.id}><td data-label="Fecha">{fecha(g.fecha)}</td><td className="t-tit">{g.entidad}</td><td className="t-linea">{g.concepto}<span className="muted"> · {DESTINO[g.destino]}</span></td><td className="n t-mon">{cop(g.monto)}</td>
                   <td className="t-acc"><FormAccion action={anularCargo} boton="Anular" className="mini" limpiar={false} confirmar="¿Anular este registro?">
                     <input type="hidden" name="cargo_id" value={g.id} /></FormAccion></td></tr>))}
               </tbody>

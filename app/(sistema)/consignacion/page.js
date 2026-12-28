@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { sql } from '@/lib/db';
@@ -69,7 +70,7 @@ export default async function Consignacion({ searchParams }) {
     cuerpo = <>
       <section className="caja">
         <FiltrosConsignacion f={f} ocultos={{ tab: 'tablero' }} empresas={variasEmpresas ? ctx.empresas.filter(e => ids.includes(e.id)) : []} tiendas={tiendas} />
-        <p className="no-imprimir"><Link className="btn-sec btn-link" href={`/consignacion/reportes?${qs}`}>📊 Ver los 10 reportes</Link></p>
+        <p className="no-imprimir"><Link className="btn-sec btn-link" href={`/consignacion/reportes?${qs}`}><Icono n="barras" /> Ver los 10 reportes</Link></p>
       </section>
       <section className="kpis">
         <div className="kpi"><div className="et">Entregado en el período</div><div className="va">{num(p.und_entregadas)} und.</div><div className="de">{cop(p.valor_entregado)} a precio pactado · {num(p.und_devueltas)} und. devueltas</div></div>
@@ -141,16 +142,16 @@ export default async function Consignacion({ searchParams }) {
         <h2>Inventario consignado por consignatario <small>calculado del kardex: nadie lo edita a mano</small></h2>
         <Acciones excel="/api/exportar?tipo=consig_inventario" />
         {tiendas.length === 0 ? <Vacio>Todavía no hay consignatarios. Créalos en la pestaña Consignatarios.</Vacio> : (
-          <div className="tabla-cont"><table className="tabla">
+          <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>Código</th><th>Consignatario</th>{variasEmpresas && <th>Mercancía de</th>}<th>Ciudad</th><th className="n">Unidades</th>
               <th className="n">Valor pactado</th><th className="n">Valor a costo</th><th>Última entrega</th><th>Pendientes</th></tr></thead>
             <tbody>{tiendas.map(t => (
               <tr key={t.id} className={sel?.id === t.id ? 'sel' : ''}>
-                <td>{t.codigo}</td><td><Link href={`/consignacion?c=${t.id}`}>{t.nombre}</Link>{!t.activo && <span className="chip gris"> inactivo</span>}</td>
-                {variasEmpresas && <td>{empresaCorta(t.empresa_id)}</td>}<td>{t.ciudad ?? '—'}</td>
-                <td className="n">{num(t.disponible)}</td><td className="n">{cop(t.valor_pactado)}</td><td className="n">{cop(t.valor_costo)}</td>
-                <td>{t.ultima ? fecha(t.ultima) : '—'}</td>
-                <td>{t.borradores > 0 && <span className="chip gris">{t.borradores} borrador</span>} {t.sin_recibir > 0 && <span className="chip ambar">{t.sin_recibir} sin recibir</span>}
+                <td className="t-tit">{t.codigo}</td><td data-label="Consignatario"><Link href={`/consignacion?c=${t.id}`}>{t.nombre}</Link>{!t.activo && <span className="chip gris"> inactivo</span>}</td>
+                {variasEmpresas && <td data-label="Mercancía de">{empresaCorta(t.empresa_id)}</td>}<td data-label="Ciudad">{t.ciudad ?? '—'}</td>
+                <td className="n" data-label="Unidades">{num(t.disponible)}</td><td className="n" data-label="Valor pactado">{cop(t.valor_pactado)}</td><td className="n" data-label="Valor a costo">{cop(t.valor_costo)}</td>
+                <td data-label="Última entrega">{t.ultima ? fecha(t.ultima) : '—'}</td>
+                <td className="t-linea" data-label="Pendientes">{t.borradores > 0 && <span className="chip gris">{t.borradores} borrador</span>} {t.sin_recibir > 0 && <span className="chip ambar">{t.sin_recibir} sin recibir</span>}
                   {t.ventas_pend > 0 && <> <Link className="chip ambar" href={`/consignacion?tab=ventas&c=${t.id}&estado=reportado`}>{t.ventas_pend} venta por aprobar</Link></>}
                   {t.dev_pend > 0 && <> <Link className="chip ambar" href={`/consignacion?tab=devoluciones&c=${t.id}&estado=registrada`}>{t.dev_pend} devolución por recibir</Link></>}
                   {t.aj_pend > 0 && <> <Link className="chip ambar" href={`/consignacion?tab=conciliaciones&c=${t.id}&estado=abierta`}>{t.aj_pend} conteo por autorizar</Link></>}</td>
@@ -161,13 +162,13 @@ export default async function Consignacion({ searchParams }) {
         <section className="caja">
           <h2>Disponible en {sel.nombre} <small>cada línea sale de una entrega, con su precio pactado</small></h2>
           {lineas.length === 0 ? <Vacio>No tiene mercancía disponible.</Vacio> : (
-            <div className="tabla-cont"><table className="tabla">
+            <div className="tabla-cont"><table className="tarjetas">
               <thead><tr><th>Producto</th><th>Entrega</th><th className="n">Entregado</th><th className="n">Disponible</th><th className="n">Precio pactado</th>
                 <th className="n">Precio sugerido</th><th className="n">Valor pactado</th><th>Seriales</th></tr></thead>
               <tbody>{lineas.map(l => (
-                <tr key={l.id}><td>{l.codigo} · {l.descripcion}</td><td><Link href={`/consignacion/entregas/${l.entrega_id}`}>{numeroDoc('ENT', l.numero)}</Link> · {fecha(l.fecha)}</td>
-                  <td className="n">{l.cantidad}</td><td className="n"><b>{l.disponible}</b></td><td className="n">{cop(l.precio_pactado)}</td><td className="n">{cop(l.precio_sugerido)}</td>
-                  <td className="n">{cop(l.disponible * l.precio_pactado)}</td><td className="muted">{l.seriales?.join(', ') ?? ''}</td></tr>))}</tbody>
+                <tr key={l.id}><td className="t-tit">{l.codigo} · {l.descripcion}</td><td data-label="Entrega"><Link href={`/consignacion/entregas/${l.entrega_id}`}>{numeroDoc('ENT', l.numero)}</Link> · {fecha(l.fecha)}</td>
+                  <td className="n" data-label="Entregado">{l.cantidad}</td><td className="n" data-label="Disponible"><b>{l.disponible}</b></td><td className="n" data-label="Precio pactado">{cop(l.precio_pactado)}</td><td className="n" data-label="Precio sugerido">{cop(l.precio_sugerido)}</td>
+                  <td className="n" data-label="Valor pactado">{cop(l.disponible * l.precio_pactado)}</td><td className="t-linea muted" data-label="Seriales">{l.seriales?.join(', ') ?? ''}</td></tr>))}</tbody>
             </table></div>)}
         </section>)}
     </>;
@@ -191,12 +192,12 @@ export default async function Consignacion({ searchParams }) {
         {Object.entries(ESTADOS_ENTREGA).map(([k, [t]]) => <Link key={k} href={enlace(k)} className={estado === k ? 'activo' : ''}>{t.split(' ·')[0]}</Link>)}
       </div>
       {entregas.length === 0 ? <Vacio>No hay entregas en esta vista.</Vacio> : (
-        <div className="tabla-cont"><table className="tabla">
+        <div className="tabla-cont"><table className="tarjetas">
           <thead><tr><th>N°</th><th>Fecha</th><th>Consignatario</th>{variasEmpresas && <th>Empresa</th>}<th className="n">Unidades</th><th className="n">Total pactado</th><th>Estado</th></tr></thead>
           <tbody>{entregas.map(e => (
-            <tr key={e.id}><td><Link href={`/consignacion/entregas/${e.id}`}><b>{numeroDoc('ENT', e.numero)}</b></Link></td><td>{fecha(e.fecha)}</td>
-              <td>{e.codigo} · {e.nombre}</td>{variasEmpresas && <td>{empresaCorta(e.empresa_id)}</td>}<td className="n">{e.unidades ?? 0}</td>
-              <td className="n">{cop(e.total)}</td><td><Estado e={e.estado} /></td></tr>))}</tbody>
+            <tr key={e.id}><td className="t-tit"><Link href={`/consignacion/entregas/${e.id}`}><b>{numeroDoc('ENT', e.numero)}</b></Link></td><td data-label="Fecha">{fecha(e.fecha)}</td>
+              <td data-label="Consignatario">{e.codigo} · {e.nombre}</td>{variasEmpresas && <td data-label="Empresa">{empresaCorta(e.empresa_id)}</td>}<td className="n" data-label="Unidades">{e.unidades ?? 0}</td>
+              <td className="n" data-label="Total pactado">{cop(e.total)}</td><td className="t-mon"><Estado e={e.estado} /></td></tr>))}</tbody>
         </table></div>)}
     </section>;
   }
@@ -222,20 +223,20 @@ export default async function Consignacion({ searchParams }) {
     cuerpo = <section className="caja">
       <h2>{T.titulo.replace('Reporte de ventas', 'Reportes de venta').replace('Devolución de mercancía', 'Devoluciones').replace('Conciliación de inventario', 'Conciliaciones')} <small>{ayuda}</small></h2>
       <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{opera.length > 0 && <Link className="btn btn-link" href={`/consignacion/registrar/${tipo}${sel ? `?c=${sel.id}` : ''}`}>{nuevo}</Link>}
-        {tipo === 'rv' && <a className="btn-sec btn-link" href="/api/exportar?tipo=consig_ventas">⬇ Excel de ventas</a>}</p>
+        {tipo === 'rv' && <a className="btn-sec btn-link" href="/api/exportar?tipo=consig_ventas"><Icono n="descargar" /> Excel de ventas</a>}</p>
       {filtroTiendas(tab)}
       <div className="filtros">
         <Link href={enlace(null)} className={!estado ? 'activo' : ''}>Todos</Link>
         {Object.entries(E).map(([k, [t]]) => <Link key={k} href={enlace(k)} className={estado === k ? 'activo' : ''}>{t.split(' ·')[0]}</Link>)}
       </div>
       {docs.length === 0 ? <Vacio>No hay documentos en esta vista.</Vacio> : (
-        <div className="tabla-cont"><table>
+        <div className="tabla-cont"><table className="tarjetas">
           <thead><tr><th>N°</th><th>Fecha</th><th>Consignatario</th>{variasEmpresas && <th>Empresa</th>}<th className="n">{colUnd}</th>{tipo === 'rv' && <th className="n">Valor pactado</th>}<th>{colDet}</th><th>Estado</th></tr></thead>
           <tbody>{docs.map(x => (
-            <tr key={x.id}><td><Link href={`/consignacion/doc/${tipo}/${x.id}`}><b>{numeroDoc(T.prefijo, x.numero)}</b></Link></td><td>{fecha(x.fecha)}</td>
-              <td>{x.codigo} · {x.nombre}</td>{variasEmpresas && <td>{empresaCorta(x.empresa_id)}</td>}<td className="n">{x.unidades ?? 0}</td>
-              {tipo === 'rv' && <td className="n">{cop(x.valor)}</td>}<td className="muted">{tipo === 'rv' ? { tienda: 'La tienda', empresa: 'Nosotros', conciliacion: 'Conciliación' }[x.detalle] : x.detalle ?? '—'}</td>
-              <td><span className={`chip ${E[x.estado][1]}`}>{E[x.estado][0]}</span></td></tr>))}</tbody>
+            <tr key={x.id}><td className="t-tit"><Link href={`/consignacion/doc/${tipo}/${x.id}`}><b>{numeroDoc(T.prefijo, x.numero)}</b></Link></td><td data-label="Fecha">{fecha(x.fecha)}</td>
+              <td data-label="Consignatario">{x.codigo} · {x.nombre}</td>{variasEmpresas && <td data-label="Empresa">{empresaCorta(x.empresa_id)}</td>}<td className="n" data-label="Unidades">{x.unidades ?? 0}</td>
+              {tipo === 'rv' && <td className="n" data-label="Valor pactado">{cop(x.valor)}</td>}<td className="muted" data-label="Detalle">{tipo === 'rv' ? { tienda: 'La tienda', empresa: 'Nosotros', conciliacion: 'Conciliación' }[x.detalle] : x.detalle ?? '—'}</td>
+              <td className="t-mon"><span className={`chip ${E[x.estado][1]}`}>{E[x.estado][0]}</span></td></tr>))}</tbody>
         </table></div>)}
     </section>;
   }
@@ -254,15 +255,15 @@ export default async function Consignacion({ searchParams }) {
         <h2>Cartera por consignatario</h2>
         <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {opera.length > 0 && <><Link className="btn btn-link" href="/consignacion/liquidar">Liquidar ventas</Link><Link className="btn-sec btn-link" href="/consignacion/pago">+ Registrar pago</Link></>}
-          <a className="btn-sec btn-link" href="/api/exportar?tipo=consig_cartera">⬇ Excel de cartera</a></p>
-        <div className="tabla-cont"><table>
+          <a className="btn-sec btn-link" href="/api/exportar?tipo=consig_cartera"><Icono n="descargar" /> Excel de cartera</a></p>
+        <div className="tabla-cont"><table className="tarjetas">
           <thead><tr><th>Consignatario</th>{variasEmpresas && <th>Empresa</th>}<th className="n">Por liquidar</th><th className="n">Saldo liquidado</th><th className="n">Vencido</th><th className="n">A favor</th><th className="n">Por verificar</th><th /></tr></thead>
           <tbody>{k.map(x => (
-            <tr key={x.id}><td>{x.codigo} · {x.nombre}</td>{variasEmpresas && <td>{empresaCorta(x.empresa_id)}</td>}
-              <td className="n">{x.por_liquidar > 0 ? <Link href={`/consignacion/liquidar?c=${x.id}`}>{cop(x.por_liquidar)}</Link> : '—'}</td>
-              <td className="n"><b>{x.saldo > 0 ? cop(x.saldo) : '—'}</b></td><td className={`n ${x.vencido > 0 ? 'neg' : ''}`}>{x.vencido > 0 ? cop(x.vencido) : '—'}</td>
-              <td className="n">{x.a_favor > 0 ? cop(x.a_favor) : '—'}</td><td className="n">{x.por_verificar > 0 ? cop(x.por_verificar) : '—'}</td>
-              <td><Link href={`/consignacion/cuenta/${x.id}`}>Estado de cuenta</Link></td></tr>))}</tbody>
+            <tr key={x.id}><td className="t-tit">{x.codigo} · {x.nombre}</td>{variasEmpresas && <td data-label="Empresa">{empresaCorta(x.empresa_id)}</td>}
+              <td className="n" data-label="Por liquidar">{x.por_liquidar > 0 ? <Link href={`/consignacion/liquidar?c=${x.id}`}>{cop(x.por_liquidar)}</Link> : '—'}</td>
+              <td className="n" data-label="Saldo liquidado"><b>{x.saldo > 0 ? cop(x.saldo) : '—'}</b></td><td className={`n ${x.vencido > 0 ? 'neg' : ''}`} data-label="Vencido">{x.vencido > 0 ? cop(x.vencido) : '—'}</td>
+              <td className="n" data-label="A favor">{x.a_favor > 0 ? cop(x.a_favor) : '—'}</td><td className="n" data-label="Por verificar">{x.por_verificar > 0 ? cop(x.por_verificar) : '—'}</td>
+              <td className="t-acc"><Link href={`/consignacion/cuenta/${x.id}`}>Estado de cuenta</Link></td></tr>))}</tbody>
         </table></div>
       </section>
     </>;
@@ -287,19 +288,19 @@ export default async function Consignacion({ searchParams }) {
       <div className="filtros"><Link href={enlace(null)} className={!estado ? 'activo' : ''}>Todos</Link>
         {filtros.map(([k2, t]) => <Link key={k2} href={enlace(k2)} className={estado === k2 ? 'activo' : ''}>{t}</Link>)}</div>
       {lista.length === 0 ? <Vacio>No hay documentos en esta vista.</Vacio> : (
-        <div className="tabla-cont"><table>
+        <div className="tabla-cont"><table className="tarjetas">
           {liq ? <>
             <thead><tr><th>N°</th><th>Fecha</th><th>Consignatario</th><th className="n">Und.</th><th className="n">Total</th><th className="n">Saldo</th><th>Vence</th><th>Estado</th></tr></thead>
             <tbody>{lista.map(x => { const [t, tono] = estadoLiq(x, h); return (
-              <tr key={x.id}><td><Link href={`/consignacion/doc/liq/${x.id}`}><b>{numeroDoc('LIQ', x.numero)}</b></Link></td><td>{fecha(x.fecha)}</td><td>{x.codigo} · {x.nombre}</td>
-                <td className="n">{x.unidades}</td><td className="n">{cop(x.total)}</td><td className="n">{x.estado === 'emitida' ? cop(x.saldo) : '—'}</td><td>{fecha(x.vence)}</td>
-                <td><span className={`chip ${tono}`}>{t}</span></td></tr>); })}</tbody></>
+              <tr key={x.id}><td className="t-tit"><Link href={`/consignacion/doc/liq/${x.id}`}><b>{numeroDoc('LIQ', x.numero)}</b></Link></td><td data-label="Fecha">{fecha(x.fecha)}</td><td data-label="Consignatario">{x.codigo} · {x.nombre}</td>
+                <td className="n" data-label="Und.">{x.unidades}</td><td className="n" data-label="Total">{cop(x.total)}</td><td className="n" data-label="Saldo">{x.estado === 'emitida' ? cop(x.saldo) : '—'}</td><td data-label="Vence">{fecha(x.vence)}</td>
+                <td className="t-mon"><span className={`chip ${tono}`}>{t}</span></td></tr>); })}</tbody></>
           : <>
             <thead><tr><th>N°</th><th>Fecha</th><th>Consignatario</th><th className="n">Valor</th><th>Medio</th><th>Origen</th><th>Libro diario</th><th>Estado</th></tr></thead>
             <tbody>{lista.map(x => (
-              <tr key={x.id}><td><Link href={`/consignacion/doc/rc/${x.id}`}><b>{numeroDoc('RC', x.numero)}</b></Link></td><td>{fecha(x.fecha)}</td><td>{x.codigo} · {x.nombre}</td>
-                <td className="n">{cop(x.monto)}</td><td>{MEDIOS_RC[x.medio]}</td><td>{x.origen === 'tienda' ? 'La tienda' : 'Nosotros'}</td><td>{x.movimiento_id ? '✓' : '—'}</td>
-                <td><span className={`chip ${ESTADOS_RC[x.estado][1]}`}>{ESTADOS_RC[x.estado][0]}</span></td></tr>))}</tbody></>}
+              <tr key={x.id}><td className="t-tit"><Link href={`/consignacion/doc/rc/${x.id}`}><b>{numeroDoc('RC', x.numero)}</b></Link></td><td data-label="Fecha">{fecha(x.fecha)}</td><td data-label="Consignatario">{x.codigo} · {x.nombre}</td>
+                <td className="n" data-label="Valor">{cop(x.monto)}</td><td data-label="Medio">{MEDIOS_RC[x.medio]}</td><td data-label="Origen">{x.origen === 'tienda' ? 'La tienda' : 'Nosotros'}</td><td data-label="Libro diario">{x.movimiento_id ? '✓' : '—'}</td>
+                <td className="t-mon"><span className={`chip ${ESTADOS_RC[x.estado][1]}`}>{ESTADOS_RC[x.estado][0]}</span></td></tr>))}</tbody></>}
         </table></div>)}
     </section>;
   }
@@ -315,13 +316,13 @@ export default async function Consignacion({ searchParams }) {
       {filtroTiendas('cierres')}
       {sinCierre.length > 0 && !sel && <p className="muted">Sin ningún cierre: {sinCierre.map(t => t.nombre).join(', ')}.</p>}
       {docs.length === 0 ? <Vacio>Todavía no hay cierres.</Vacio> : (
-        <div className="tabla-cont"><table>
+        <div className="tabla-cont"><table className="tarjetas">
           <thead><tr><th>N°</th><th>Consignatario</th><th>Período</th><th className="n">Queda en tienda</th><th className="n">Saldo al corte</th><th>Salvedad</th><th>Estado</th></tr></thead>
           <tbody>{docs.map(x => (
-            <tr key={x.id}><td><Link href={`/consignacion/doc/cie/${x.id}`}><b>{numeroDoc('CIE', x.numero)}</b></Link></td><td>{x.codigo} · {x.nombre}</td>
-              <td>{x.desde ? fecha(x.desde) : 'inicio'} → {fecha(x.hasta)}</td><td className="n">{num(x.resumen.unidades_finales)} und.</td>
-              <td className="n">{cop(x.resumen.saldo)}</td><td className="muted">{x.salvedad ?? ''}</td>
-              <td><span className={`chip ${x.estado === 'cerrado' ? 'verde' : 'gris'}`}>{x.estado === 'cerrado' ? 'Cerrado' : 'Reabierto'}</span></td></tr>))}</tbody>
+            <tr key={x.id}><td className="t-tit"><Link href={`/consignacion/doc/cie/${x.id}`}><b>{numeroDoc('CIE', x.numero)}</b></Link></td><td data-label="Consignatario">{x.codigo} · {x.nombre}</td>
+              <td data-label="Período">{x.desde ? fecha(x.desde) : 'inicio'} → {fecha(x.hasta)}</td><td className="n" data-label="Queda en tienda">{num(x.resumen.unidades_finales)} und.</td>
+              <td className="n" data-label="Saldo al corte">{cop(x.resumen.saldo)}</td><td className="muted" data-label="Salvedad">{x.salvedad ?? ''}</td>
+              <td className="t-mon"><span className={`chip ${x.estado === 'cerrado' ? 'verde' : 'gris'}`}>{x.estado === 'cerrado' ? 'Cerrado' : 'Reabierto'}</span></td></tr>))}</tbody>
         </table></div>)}
     </section>;
   }
@@ -333,14 +334,14 @@ export default async function Consignacion({ searchParams }) {
       <section className="caja">
         <h2>Catálogo de productos <small>{variasEmpresas ? 'sirven para cualquier tienda, sin importar en qué empresa se crearon' : 'lo que se puede entregar en consignación'}</small></h2>
         {productos.length === 0 ? <Vacio>Todavía no hay productos.</Vacio> : (
-          <div className="tabla-cont"><table className="tabla">
+          <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>Código</th><th>Descripción</th>{variasEmpresas && <th>Empresa</th>}<th className="n">Costo</th><th className="n">Precio de venta</th>
               <th>Serial</th><th className="n">En tiendas</th><th /></tr></thead>
             <tbody>{productos.map(p => (
-              <tr key={p.id}><td>{p.codigo}</td><td>{p.descripcion}{p.referencia ? <span className="muted"> · {p.referencia}</span> : ''}{!p.activo && <span className="chip gris"> inactivo</span>}</td>
-                {variasEmpresas && <td>{empresaCorta(p.empresa_id)}</td>}<td className="n">{cop(p.costo_ref)}</td><td className="n">{cop(p.precio_ref)}</td>
-                <td>{p.maneja_serial ? 'Sí' : 'No'}</td><td className="n">{p.en_tiendas}</td>
-                <td>{opera.includes(p.empresa_id) && <details className="mini-det"><summary>Editar</summary>
+              <tr key={p.id}><td data-label="Código">{p.codigo}</td><td className="t-tit">{p.descripcion}{p.referencia ? <span className="muted"> · {p.referencia}</span> : ''}{!p.activo && <span className="chip gris"> inactivo</span>}</td>
+                {variasEmpresas && <td data-label="Empresa">{empresaCorta(p.empresa_id)}</td>}<td className="n" data-label="Costo">{cop(p.costo_ref)}</td><td className="n" data-label="Precio de venta">{cop(p.precio_ref)}</td>
+                <td data-label="Serial">{p.maneja_serial ? 'Sí' : 'No'}</td><td className="n" data-label="En tiendas">{p.en_tiendas}</td>
+                <td className="t-acc">{opera.includes(p.empresa_id) && <details className="mini-det"><summary>Editar</summary>
                   <FormAccion action={guardarProducto} boton="Guardar" limpiar={false}>
                     <input type="hidden" name="id" value={p.id} />
                     <label>Código<input name="codigo" defaultValue={p.codigo} required maxLength={30} /></label>
@@ -413,7 +414,7 @@ export default async function Consignacion({ searchParams }) {
               <h3 className="subt">Empleados de la tienda</h3>
               {empleados.filter(x => x.consignatario_id === t.id).map(x => (
                 <FormAccion key={x.id} action={quitarEmpleadoTienda} boton="Quitar" className="mini" limpiar={false} confirmar={`¿Quitar a ${x.nombre} de ${t.nombre}? Deja de ver la mercancía.`}>
-                  <input type="hidden" name="id" value={x.id} /><span>👤 {x.nombre}</span></FormAccion>))}
+                  <input type="hidden" name="id" value={x.id} /><span><Icono n="personas" /> {x.nombre}</span></FormAccion>))}
               <FormAccion action={agregarEmpleadoTienda} boton="Agregar empleado" className="mini" limpiar={false}>
                 <input type="hidden" name="consignatario_id" value={t.id} />
                 <select name="usuario_id" defaultValue="" required><option value="" disabled>Elige su usuario…</option>
@@ -444,12 +445,12 @@ export default async function Consignacion({ searchParams }) {
       <h2>Movimientos (kardex) <small>cada entrada y salida de mercancía consignada; no se edita ni se borra</small></h2>
       {filtroTiendas('movimientos')}
       {movs.length === 0 ? <Vacio>No hay movimientos.</Vacio> : (
-        <div className="tabla-cont"><table className="tabla">
+        <div className="tabla-cont"><table className="tarjetas">
           <thead><tr><th>Fecha</th><th>Tipo</th><th>Documento</th><th>Consignatario</th><th>Producto</th><th className="n">Cantidad</th><th>Quién</th><th>Nota</th></tr></thead>
           <tbody>{movs.map(m => (
-            <tr key={m.id}><td>{fecha(m.fecha)}</td><td>{TIPO_MOV[m.tipo]}</td><td><Link href={enlaceDoc(m.documento, m.doc_id)}>{m.documento}</Link></td>
-              <td>{m.tienda}</td><td>{m.codigo} · {m.descripcion}</td><td className={`n ${m.cantidad < 0 ? 'neg' : 'pos'}`}>{m.cantidad > 0 ? '+' : ''}{m.cantidad}</td>
-              <td>{m.quien ?? '—'}</td><td className="muted">{m.nota ?? ''}</td></tr>))}</tbody>
+            <tr key={m.id}><td data-label="Fecha">{fecha(m.fecha)}</td><td data-label="Tipo">{TIPO_MOV[m.tipo]}</td><td data-label="Documento"><Link href={enlaceDoc(m.documento, m.doc_id)}>{m.documento}</Link></td>
+              <td data-label="Consignatario">{m.tienda}</td><td className="t-tit">{m.codigo} · {m.descripcion}</td><td className={`n ${m.cantidad < 0 ? 'neg' : 'pos'}`} data-label="Cantidad">{m.cantidad > 0 ? '+' : ''}{m.cantidad}</td>
+              <td data-label="Quién">{m.quien ?? '—'}</td><td className="t-linea muted" data-label="Nota">{m.nota ?? ''}</td></tr>))}</tbody>
         </table></div>)}
     </section>;
   }

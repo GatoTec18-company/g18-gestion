@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import Link from 'next/link';
 import { sql } from '@/lib/db';
 import { contexto } from '@/lib/sesion';
@@ -73,11 +74,11 @@ export default async function MiConsignacion({ searchParams }) {
       <section className="caja">
         <h2>Tu mercancía disponible</h2>
         {disponibles.length === 0 ? <Vacio>No tienes mercancía disponible.</Vacio> : (
-          <div className="tabla-cont"><table>
+          <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>Producto</th><th>Entrega</th><th className="n">En tu tienda</th><th className="n">Reportadas sin aprobar</th><th className="n">Nos pagas por unidad</th><th className="n">Precio sugerido</th><th>Seriales libres</th></tr></thead>
             <tbody>{disponibles.map(l => (
-              <tr key={l.linea_id}><td>{l.codigo} · {l.descripcion}</td><td>{l.doc}</td><td className="n"><b>{l.disponible}</b></td><td className="n">{l.venta_pendiente + l.devolucion_pendiente || '—'}</td>
-                <td className="n">{cop(l.precio_pactado)}</td><td className="n">{cop(l.precio_sugerido)}</td><td className="muted">{l.seriales_libres?.join(', ') ?? ''}</td></tr>))}</tbody>
+              <tr key={l.linea_id}><td className="t-tit">{l.codigo} · {l.descripcion}</td><td data-label="Entrega">{l.doc}</td><td className="n" data-label="En tu tienda"><b>{l.disponible}</b></td><td className="n" data-label="Reportadas sin aprobar">{l.venta_pendiente + l.devolucion_pendiente || '—'}</td>
+                <td className="n" data-label="Nos pagas por unidad">{cop(l.precio_pactado)}</td><td className="n" data-label="Precio sugerido">{cop(l.precio_sugerido)}</td><td className="t-linea muted" data-label="Seriales libres">{l.seriales_libres?.join(', ') ?? ''}</td></tr>))}</tbody>
           </table></div>)}
         <p className="muted"><b>Nos pagas por unidad</b> es el precio pactado de cada unidad que vendas. <b>Precio sugerido</b> es el precio de venta que te recomendamos.</p>
       </section>
@@ -86,8 +87,8 @@ export default async function MiConsignacion({ searchParams }) {
         <section className="caja">
           <h2>¿Vendiste o vas a devolver algo?</h2>
           <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Link prefetch={false} className="btn btn-link" href="/mi-consignacion/registrar/rv">🧾 Reportar ventas</Link>
-            <Link prefetch={false} className="btn-sec btn-link" href="/mi-consignacion/registrar/dev">↩️ Devolvernos mercancía</Link>
+            <Link prefetch={false} className="btn btn-link" href="/mi-consignacion/registrar/rv"><Icono n="recibo" /> Reportar ventas</Link>
+            <Link prefetch={false} className="btn-sec btn-link" href="/mi-consignacion/registrar/dev"><Icono n="volver" /> Devolvernos mercancía</Link>
           </p>
           <p className="muted">Lo que reportes queda comprometido hasta que lo revisemos: no lo puedes volver a reportar ni devolver.</p>
         </section>)}
@@ -95,40 +96,40 @@ export default async function MiConsignacion({ searchParams }) {
       <section className="caja">
         <h2>Tus liquidaciones <small>lo que nos debes por tus ventas aprobadas</small></h2>
         <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Link prefetch={false} className="btn btn-link" href="/mi-consignacion/pagar">💵 Reportar un pago</Link>
+          <Link prefetch={false} className="btn btn-link" href="/mi-consignacion/pagar"><Icono n="billete" /> Reportar un pago</Link>
           <Link prefetch={false} className="btn-sec btn-link" href={`/consignacion/cuenta/${t.id}`}>Estado de cuenta</Link></p>
         {k.a_favor > 0 && <p className="aviso ok">Tienes {cop(k.a_favor)} a favor: se aplican a tu próxima liquidación.</p>}
         {liqs.length === 0 ? <Vacio>Todavía no hay liquidaciones.</Vacio> : (
-          <div className="tabla-cont"><table>
+          <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>N°</th><th>Fecha</th><th className="n">Total</th><th className="n">Saldo</th><th>Vence</th><th>Estado</th></tr></thead>
             <tbody>{liqs.map(l => { const [e, tono] = estadoLiq(l, h); return (
-              <tr key={l.id}><td><Link prefetch={false} href={`/consignacion/doc/liq/${l.id}`}>{numeroDoc('LIQ', l.numero)}</Link></td><td>{fecha(l.fecha)}</td>
-                <td className="n">{cop(l.total)}</td><td className="n">{cop(l.saldo)}</td><td>{fecha(l.vence)}</td><td><span className={`chip ${tono}`}>{e}</span></td></tr>); })}</tbody>
+              <tr key={l.id}><td className="t-tit"><Link prefetch={false} href={`/consignacion/doc/liq/${l.id}`}>{numeroDoc('LIQ', l.numero)}</Link></td><td data-label="Fecha">{fecha(l.fecha)}</td>
+                <td className="n" data-label="Total">{cop(l.total)}</td><td className="n" data-label="Saldo">{cop(l.saldo)}</td><td data-label="Vence">{fecha(l.vence)}</td><td className="t-mon"><span className={`chip ${tono}`}>{e}</span></td></tr>); })}</tbody>
           </table></div>)}
       </section>
 
       <section className="caja">
         <h2>Tus reportes, pagos, devoluciones, conciliaciones y cierres</h2>
         {docs.length === 0 ? <Vacio>Todavía no hay documentos.</Vacio> : (
-          <div className="tabla-cont"><table>
+          <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>N°</th><th>Tipo</th><th>Fecha</th><th className="n">Unidades</th><th className="n">Valor pactado</th><th>Estado</th><th>Nota</th></tr></thead>
             <tbody>{docs.map(x => (
-              <tr key={x.id}><td><Link prefetch={false} href={`/consignacion/doc/${x.tipo}/${x.id}`}>{numeroDoc(PRE[x.tipo], x.numero)}</Link></td><td>{NOMBRE[x.tipo]}{x.quien && <div className="muted">por {x.quien}</div>}</td><td>{fecha(x.fecha)}</td>
-                <td className="n">{x.tipo === 'rc' || x.tipo === 'cie' ? '—' : `${x.unidades ?? 0}${x.tipo === 'aj' ? ' dif.' : ''}`}</td><td className="n">{x.valor ? cop(x.valor) : '—'}</td>
-                <td><span className={`chip ${ESTADOS[x.tipo][x.estado][1]}`}>{ESTADOS[x.tipo][x.estado][0]}</span></td>
-                <td className="muted">{x.estado === 'rechazado' ? `Rechazado: ${x.nota}` : x.tipo === 'dev' || x.tipo === 'cie' ? x.nota ?? '' : ''}</td></tr>))}</tbody>
+              <tr key={x.id}><td className="t-tit"><Link prefetch={false} href={`/consignacion/doc/${x.tipo}/${x.id}`}>{numeroDoc(PRE[x.tipo], x.numero)}</Link></td><td data-label="Tipo">{NOMBRE[x.tipo]}{x.quien && <div className="muted">por {x.quien}</div>}</td><td data-label="Fecha">{fecha(x.fecha)}</td>
+                <td className="n" data-label="Unidades">{x.tipo === 'rc' || x.tipo === 'cie' ? '—' : `${x.unidades ?? 0}${x.tipo === 'aj' ? ' dif.' : ''}`}</td><td className="n" data-label="Valor pactado">{x.valor ? cop(x.valor) : '—'}</td>
+                <td className="t-mon"><span className={`chip ${ESTADOS[x.tipo][x.estado][1]}`}>{ESTADOS[x.tipo][x.estado][0]}</span></td>
+                <td className="t-linea muted" data-label="Nota">{x.estado === 'rechazado' ? `Rechazado: ${x.nota}` : x.tipo === 'dev' || x.tipo === 'cie' ? x.nota ?? '' : ''}</td></tr>))}</tbody>
           </table></div>)}
       </section>
 
       <section className="caja">
         <h2>Tus entregas</h2>
         {entregas.length === 0 ? <Vacio>Todavía no hay entregas.</Vacio> : (
-          <div className="tabla-cont"><table>
+          <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>N°</th><th>Fecha</th><th className="n">Unidades</th><th className="n">Total pactado</th><th>Estado</th><th>Documentos</th></tr></thead>
             <tbody>{entregas.map(e => (
-              <tr key={e.id}><td>{numeroDoc('ENT', e.numero)}</td><td>{fecha(e.fecha)}</td><td className="n">{e.unidades}</td><td className="n">{cop(e.total)}</td>
-                <td><span className={`chip ${ESTADOS_ENTREGA[e.estado][1]}`}>{ESTADOS_ENTREGA[e.estado][0]}</span></td>
-                <td><Link prefetch={false} href={`/consignacion/entregas/${e.id}/imprimir`}>Comprobante</Link>
+              <tr key={e.id}><td className="t-tit">{numeroDoc('ENT', e.numero)}</td><td data-label="Fecha">{fecha(e.fecha)}</td><td className="n" data-label="Unidades">{e.unidades}</td><td className="n" data-label="Total pactado">{cop(e.total)}</td>
+                <td className="t-mon"><span className={`chip ${ESTADOS_ENTREGA[e.estado][1]}`}>{ESTADOS_ENTREGA[e.estado][0]}</span></td>
+                <td className="t-linea" data-label="Documentos"><Link prefetch={false} href={`/consignacion/entregas/${e.id}/imprimir`}>Comprobante</Link>
                   {e.estado === 'recibida' && <> · <Link prefetch={false} href={`/consignacion/entregas/${e.id}/imprimir?doc=acta`}>Acta</Link></>}</td></tr>))}</tbody>
           </table></div>)}
       </section>

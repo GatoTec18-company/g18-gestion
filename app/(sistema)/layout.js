@@ -10,36 +10,36 @@ import { cerrarSesion } from '@/servidor/sesion';
 
 export const dynamic = 'force-dynamic';
 
-// Menú por grupos. Cada opción: [ruta, nombre, permiso, ícono para la barra del celular]
+// Menú por grupos. Cada opción: [ruta, nombre, permiso, ícono (components/ui/Icono.js)]
 const MENU = [
-  [null, [['/', 'Panel', 'panel', '🏠'], ['/alertas', 'Alertas', null, '🔔']]],
+  [null, [['/', 'Panel', 'panel', 'inicio'], ['/alertas', 'Alertas', null, 'campana']]],
   ['Ventas y clientes', [
-    ['/ventas', 'Ventas por confirmar', 'ventas_registrar', '🧾'],
-    ['/cartera', 'Seguimiento de ventas', 'cartera', '💳'],
-    ['/pedidos', 'Pedidos bajo encargo', 'pedidos', '📦'],
-    ['/clientes', 'Clientes', 'clientes', '👥'],
-    ['/consignacion', 'Consignación', 'consignacion', '🏪'],
-    ['/mi-consignacion', 'Mi consignación', 'mi_consignacion', '🏪'],
-    ['/mi-tienda', 'Mi tienda', 'mi_tienda', '🏪']]],
+    ['/ventas', 'Ventas por confirmar', 'ventas_registrar', 'recibo'],
+    ['/cartera', 'Seguimiento de ventas', 'cartera', 'tarjeta'],
+    ['/pedidos', 'Pedidos bajo encargo', 'pedidos', 'caja'],
+    ['/clientes', 'Clientes', 'clientes', 'personas'],
+    ['/consignacion', 'Consignación', 'consignacion', 'tienda'],
+    ['/mi-consignacion', 'Mi consignación', 'mi_consignacion', 'tienda'],
+    ['/mi-tienda', 'Mi tienda', 'mi_tienda', 'tienda']]],
   ['Plata del día a día', [
-    ['/libro', 'Libro diario', 'libro', '📒'],
-    ['/compras', 'Compras', 'compras', '🛒'],
-    ['/prestamos', 'Préstamos', 'libro', '🤝']]],
+    ['/libro', 'Libro diario', 'libro', 'libro'],
+    ['/compras', 'Compras', 'compras', 'carrito'],
+    ['/prestamos', 'Préstamos', 'libro', 'prestamo']]],
   ['Pagos y deudas', [
-    ['/proveedores', 'Proveedores', 'proveedores', '🏭'],
-    ['/creditos', 'Créditos y bancos', 'creditos', '🏦'],
-    ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos', '📌'],
-    ['/nomina', 'Nómina', 'nomina', '👷'],
-    ['/horas', 'Horas trabajadas', 'horas', '⏱️'],
-    ['/mis-horas', 'Mis horas', 'mis_horas', '⏱️'],
-    ['/mi-sueldo', 'Mi sueldo', 'mi_sueldo', '💵']]],
+    ['/proveedores', 'Proveedores', 'proveedores', 'camion'],
+    ['/creditos', 'Créditos y bancos', 'creditos', 'banco'],
+    ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos', 'pin'],
+    ['/nomina', 'Nómina', 'nomina', 'nomina'],
+    ['/horas', 'Horas trabajadas', 'horas', 'reloj'],
+    ['/mis-horas', 'Mis horas', 'mis_horas', 'reloj'],
+    ['/mi-sueldo', 'Mi sueldo', 'mi_sueldo', 'billete']]],
   ['Análisis', [
-    ['/proyeccion', '¿Me alcanza la plata?', 'reportes', '🔮'],
-    ['/reportes', 'Reportes', 'reportes', '📊'],
-    ['/cierre', 'Cierre de mes', 'cierre', '🗓️']]],
+    ['/proyeccion', '¿Me alcanza la plata?', 'reportes', 'proyeccion'],
+    ['/reportes', 'Reportes', 'reportes', 'barras'],
+    ['/cierre', 'Cierre de mes', 'cierre', 'calendario']]],
   ['Administración', [
-    ['/historial', 'Historial de cambios', 'admin', '🕘'],
-    ['/configuracion', 'Configuración', 'configuracion', '⚙️']]],
+    ['/historial', 'Historial de cambios', 'admin', 'historial'],
+    ['/configuracion', 'Configuración', 'configuracion', 'ajustes']]],
 ];
 // Barra de abajo en el celular: las 4 primeras que la persona pueda ver, en este orden; lo demás va en "Más"
 const BARRA = ['/mi-consignacion', '/mi-tienda', '/mis-horas', '/mi-sueldo', '/', '/libro', '/pedidos', '/compras', '/ventas', '/cartera', '/clientes', '/alertas'];

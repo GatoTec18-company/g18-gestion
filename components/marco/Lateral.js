@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import Icono from '@/components/ui/Icono';
 
 // Menú lateral. En el celular: barra superior con la marca y las alertas, y barra fija abajo
 // con los módulos más usados; "Más" abre el menú completo por grupos.
@@ -18,17 +19,17 @@ export default function Lateral({ children, avisos = 0, barra = [] }) {
     <aside className={`lateral${abierto ? ' abierto' : ''}`}>
       <div className="barra-movil">
         <div className="marca"><span className="logo">G18</span><span>Gestión</span></div>
-        <Link href="/alertas" className="boton-menu" aria-label="Alertas">🔔{avisos > 0 && <span className="contador">{avisos}</span>}</Link>
+        <Link href="/alertas" className="boton-menu" aria-label="Alertas"><Icono n="campana" />{avisos > 0 && <span className="contador">{avisos}</span>}</Link>
       </div>
       <div className="lateral-cuerpo">{children}</div>
       <nav className="barra-abajo" aria-label="Accesos rápidos">
         {barra.map(([href, txt, icono, contador]) => (
           <Link key={href} href={href} className={!abierto && activo(href) ? 'activo' : ''} onClick={() => { setAbierto(false); if (href !== ruta) setDestino(href); }}>
-            <span className="ba-ico" aria-hidden="true">{icono}{contador ? <span className="contador">{contador}</span> : null}</span>{txt}
+            <span className="ba-ico" aria-hidden="true"><Icono n={icono} />{contador ? <span className="contador">{contador}</span> : null}</span>{txt}
           </Link>
         ))}
         <button type="button" className={abierto || !enBarra ? 'activo' : ''} onClick={() => setAbierto(a => !a)} aria-expanded={abierto}>
-          <span className="ba-ico" aria-hidden="true">{abierto ? '✕' : '☰'}</span>{abierto ? 'Cerrar' : 'Más'}
+          <span className="ba-ico" aria-hidden="true"><Icono n={abierto ? 'cerrar' : 'menu'} /></span>{abierto ? 'Cerrar' : 'Más'}
         </button>
       </nav>
     </aside>

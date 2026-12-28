@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import Link from 'next/link';
 import Acciones from '@/components/ui/Acciones';
 import { sql, uno } from '@/lib/db';
@@ -27,7 +28,7 @@ function Bolsillos({ bolsillos }) {
     const r = bolsillos.filter(b => b.medio === medio);
     return (
       <div key={medio}>
-        <h3 className="subt">{medio === 'efectivo' ? '💵 Efectivo' : '🏦 Cuentas'}</h3>
+        <h3 className="subt">{medio === 'efectivo' ? 'Efectivo' : 'Cuentas'}</h3>
         <div className="tabla-cont"><table><tbody>
           {r.map(b => <tr key={b.codigo}><td><b>{b.codigo}</b> <span className="muted">{b.nombre}</span></td><td className={`n ${b.saldo < 0 ? 'neg' : ''}`}>{cop(b.saldo)}</td></tr>)}
         </tbody><tfoot><tr><td>Total</td><td className="n">{cop(r.reduce((s, b) => s + b.saldo, 0))}</td></tr></tfoot></table></div>
@@ -69,7 +70,7 @@ export default async function Cierre({ searchParams }) {
 
       {cierre && (
         <section className="caja estado-cierre">
-          <b>🔒 Mes cerrado</b> por {cierre.quien} el {new Date(cierre.cerrado_en).toLocaleString('es-CO', { timeZone: 'America/Bogota' })}.
+          <b><Icono n="candado" /> Mes cerrado</b> por {cierre.quien} el {new Date(cierre.cerrado_en).toLocaleString('es-CO', { timeZone: 'America/Bogota' })}.
           Sus movimientos ya no se pueden cambiar. Estos son los números guardados al cerrar.
           {ctx.esAdmin && (
             <FormAccion action={reabrirMes} boton="Reabrir mes" className="mini" limpiar={false}
@@ -100,7 +101,7 @@ export default async function Cierre({ searchParams }) {
           <div className="tabla-cont"><table className="tarjetas">
             <thead><tr><th>Empresa</th><th className="n">Ventas</th><th className="n">Egresos</th><th className="n">Flujo neto</th><th className="n">Saldo real</th></tr></thead>
             <tbody>{conjunto.filas.map(f => (
-              <tr key={f.nombre}><td className="t-tit"><b>{f.nombre}</b>{f.cerrado && <span className="muted"> · 🔒 cerrado</span>}</td>
+              <tr key={f.nombre}><td className="t-tit"><b>{f.nombre}</b>{f.cerrado && <span className="muted"> · cerrado</span>}</td>
                 <td className="n" data-label="Ventas">{cop(f.ventas)}</td><td className="n" data-label="Egresos">{cop(f.egresos)}</td>
                 <td className={`n ${f.flujo < 0 ? 'neg' : 'pos'}`} data-label="Flujo">{cop(f.flujo)}</td><td className="n" data-label="Saldo real">{cop(f.saldoReal)}</td></tr>))}
             </tbody>
@@ -117,7 +118,7 @@ export default async function Cierre({ searchParams }) {
               <div className="tabla-cont"><table className="tarjetas">
                 <thead><tr><th>Fecha</th><th>Qué</th><th>Pagó</th><th className="n">Monto</th></tr></thead>
                 <tbody>{conjunto.compartidos.map((x, i) => (
-                  <tr key={i}><td data-label="📅">{fecha(x.fecha)}</td>
+                  <tr key={i}><td data-label="Fecha">{fecha(x.fecha)}</td>
                     <td className="t-tit">{x.que} <span className="muted">· {x.tipo}{x.de !== x.pago ? ` de ${x.de}` : ''}</span></td>
                     <td data-label="Pagó">{x.pago}</td>
                     <td className="n t-mon">{cop(x.monto)}{x.interes > 0 && <div className="muted">{cop(x.interes)} intereses</div>}</td></tr>))}
@@ -150,7 +151,7 @@ export default async function Cierre({ searchParams }) {
           <h2>Cuadre guardado</h2>
           <div className="tabla-cont"><table>
             <thead><tr><th>Medio</th><th className="n">Según libro</th><th className="n">Contado</th><th className="n">Diferencia</th></tr></thead>
-            <tbody>{[['💵 Efectivo', r.cuadre?.efectivo], ['🏦 Banco', r.cuadre?.banco]].map(([t, c]) => c && (
+            <tbody>{[['Efectivo', r.cuadre?.efectivo], ['Banco', r.cuadre?.banco]].map(([t, c]) => c && (
               <tr key={t}><td>{t}</td><td className="n">{cop(c.libro)}</td><td className="n">{cop(c.contado)}</td>
                 <td className={`n ${Math.abs(c.diferencia) > 1000 ? 'neg' : 'pos'}`}>{cop(c.diferencia)}{Math.abs(c.diferencia) <= 1000 ? ' ✓' : ''}{c.ajustado ? ' · ajustado' : ''}</td></tr>))}
             </tbody></table></div>
@@ -168,8 +169,8 @@ export default async function Cierre({ searchParams }) {
           <FormAccion action={cerrarMes} boton={`Cerrar ${nombreMes(mes)}`} limpiar={false}
             confirmar={`¿Cerrar ${nombreMes(mes)}? Después ya no se podrán cambiar sus movimientos (solo un administrador puede reabrirlo).`}>
             <input type="hidden" name="mes" value={mes} />
-            <CampoMonto name="efectivo_contado" etiqueta="💵 Efectivo contado" libro={r.saldoEfectivo} required />
-            <CampoMonto name="banco_contado" etiqueta="🏦 Saldo en el banco" libro={r.saldoBanco} required />
+            <CampoMonto name="efectivo_contado" etiqueta="Efectivo contado" libro={r.saldoEfectivo} required />
+            <CampoMonto name="banco_contado" etiqueta="Saldo en el banco" libro={r.saldoBanco} required />
             <label>Inventario final (opcional)<input name="inventario_final" inputMode="numeric" /></label>
             <label className="ancho">Nota (obligatoria si la diferencia pasa de $200.000)<input name="nota" placeholder="Ej. diferencia por domicilio sin registrar" /></label>
             <label className="casilla ancho"><input type="checkbox" name="ajustar" />

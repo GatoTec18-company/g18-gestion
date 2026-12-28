@@ -23,7 +23,7 @@ export default async function ConfigProveedores({ searchParams }) {
             <FormAccion action={guardarProveedor} boton="Guardar" className="mini" limpiar={false}>
               <input type="hidden" name="id" value={x.id} /><Campos x={x} />
             </FormAccion>
-            <FormAccion action={eliminarProveedor} boton="🗑 Eliminar" className="mini borrar" limpiar={false}
+            <FormAccion action={eliminarProveedor} boton="Eliminar" className="mini borrar" limpiar={false}
               confirmar={`¿Eliminar a ${x.nombre} de los proveedores? Si ya tiene pagos o facturas, esos registros se conservan.`}>
               <input type="hidden" name="id" value={x.id} />
             </FormAccion>

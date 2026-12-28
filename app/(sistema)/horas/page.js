@@ -102,7 +102,7 @@ export default async function Horas({ searchParams }) {
             <thead><tr><th>Fecha</th><th>Persona</th><th>Horario</th><th className="n">Horas</th><th className="n">Valor</th><th /></tr></thead>
             <tbody>{registros.map(r => (
               <tr key={r.id}>
-                <td className="nw" data-label="📅">{fecha(r.fecha)}</td>
+                <td className="nw" data-label="Fecha">{fecha(r.fecha)}</td>
                 <td className="t-tit"><Link href={`/horas?mes=${mes}&persona=${r.persona_id}`} className="link-editar"><b>{r.nombre}</b></Link>{r.nota && <div className="muted">{r.nota}</div>}</td>
                 <td data-label="Horario">{r.entrada ? `${hhmm(r.entrada)} – ${hhmm(r.salida)}` : <span className="muted">—</span>}</td>
                 <td className="n" data-label="Horas">{h(r.horas)}</td>

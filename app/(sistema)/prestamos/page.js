@@ -67,7 +67,7 @@ export default async function Prestamos({ searchParams }) {
               <thead><tr><th>Fecha</th><th>De → a</th><th>Motivo</th><th className="n">Monto</th><th /></tr></thead>
               <tbody>{entre.map(p => (
                 <tr key={p.id}>
-                  <td data-label="📅">{fecha(p.fecha)}</td>
+                  <td data-label="Fecha">{fecha(p.fecha)}</td>
                   <td className="t-tit">{p.de_nombre} → {p.a_nombre}</td>
                   <td className="t-linea">{p.concepto}</td>
                   <td className="n t-mon">{cop(p.monto)}</td>

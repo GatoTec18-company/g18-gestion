@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import Link from 'next/link';
 import { requerir } from '@/lib/sesion';
 import { proyeccion } from '@/lib/proyeccion';
@@ -44,7 +45,7 @@ export default async function Proyeccion({ searchParams }) {
 
       {primeraNegativa && (
         <div className="aviso error" style={{ marginBottom: 16 }}>
-          ⚠️ Si no entran ventas nuevas, la plata no alcanza en la semana del <b>{corta(primeraNegativa.desde)} al {corta(primeraNegativa.hasta)}</b> (quedaría en {cop(primeraNegativa.saldoSinVentas)}).
+          <Icono n="alerta" /> Si no entran ventas nuevas, la plata no alcanza en la semana del <b>{corta(primeraNegativa.desde)} al {corta(primeraNegativa.hasta)}</b> (quedaría en {cop(primeraNegativa.saldoSinVentas)}).
           {primeraNegativa.saldoConVentas >= 0 ? ' Con las ventas normales sí alcanza.' : ' Ni siquiera con las ventas normales alcanza: toca mover pagos o conseguir plata.'}
         </div>)}
 

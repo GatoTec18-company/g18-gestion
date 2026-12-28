@@ -1,4 +1,5 @@
 'use client';
+import Icono from '@/components/ui/Icono';
 import { useRef, useState, useTransition } from 'react';
 import { comprimir } from '@/lib/comprimir';
 import { agregarEmpresa } from '@/components/formularios/useEnvio';
@@ -38,12 +39,12 @@ export default function Comprobantes({ destino, id, lista = [], compacto = false
           {puedeQuitar && <button type="button" className="quitar" onClick={() => quitar(c.id)} title="Quitar" disabled={enviando}>×</button>}
         </span>))}
       <button type="button" className="btn-sec adjuntar" onClick={() => input.current?.click()} disabled={enviando}>
-        {enviando ? 'Subiendo…' : '📎 Adjuntar foto o PDF'}
+        {enviando ? 'Subiendo…' : 'Adjuntar foto o PDF'}
       </button>
       <input ref={input} type="file" accept="image/*,application/pdf" onChange={subir} hidden />
       {aviso?.mensaje && <span className={`aviso ${aviso.ok ? 'ok' : 'error'}`}>{aviso.mensaje}</span>}
     </div>
   );
   if (!compacto) return contenido;
-  return <details className="det-comprobantes"><summary>📎 Comprobantes{lista.length ? ` (${lista.length})` : ''}</summary>{contenido}</details>;
+  return <details className="det-comprobantes"><summary><Icono n="clip" /> Comprobantes{lista.length ? ` (${lista.length})` : ''}</summary>{contenido}</details>;
 }

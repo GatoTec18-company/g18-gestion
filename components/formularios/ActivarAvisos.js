@@ -1,4 +1,5 @@
 'use client';
+import Icono from '@/components/ui/Icono';
 import { useEffect, useState } from 'react';
 import { guardarSuscripcion, probarAviso, quitarSuscripcion } from '@/servidor/avisos';
 
@@ -66,9 +67,9 @@ export default function ActivarAvisos({ clavePublica }) {
       {estado === 'instalar' && <p className="aviso">En iPhone los avisos solo funcionan con la app instalada: en Safari toca <b>Compartir</b> → <b>Agregar a inicio</b>, abre G18 desde ese ícono y vuelve a esta pantalla.</p>}
       {estado === 'sin_soporte' && <p className="aviso">Este navegador no permite avisos. En iPhone usa la app instalada desde Safari (iOS 16.4 o más nuevo); en Android o computador, Chrome.</p>}
       {estado === 'bloqueado' && <p className="aviso error">Los avisos están bloqueados para G18. Actívalos en Ajustes del teléfono → Notificaciones → G18, y vuelve a esta pantalla.</p>}
-      {estado === 'apagado' && <button className="btn" onClick={activar} disabled={ocupado}>{ocupado ? 'Activando…' : '🔔 Activar avisos en este teléfono'}</button>}
+      {estado === 'apagado' && <button className="btn" onClick={activar} disabled={ocupado}>{ocupado ? 'Activando…' : 'Activar avisos en este teléfono'}</button>}
       {estado === 'activo' && <div className="mini">
-        <span>✅ Los avisos están activos en este dispositivo.</span>
+        <span><Icono n="listo" /> Los avisos están activos en este dispositivo.</span>
         <button className="btn-sec" onClick={probar} disabled={ocupado}>Mandar prueba</button>
         <button className="btn-sec" onClick={apagar} disabled={ocupado}>Apagar</button>
       </div>}

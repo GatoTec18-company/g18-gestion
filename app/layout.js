@@ -1,4 +1,7 @@
+import { Inter } from 'next/font/google';
 import './globals.css';
+
+const letra = Inter({ subsets: ['latin'], variable: '--letra', display: 'swap' });
 
 export const metadata = {
   title: 'G18 Gestión',
@@ -10,12 +13,12 @@ export const metadata = {
 };
 
 export const viewport = {
-  width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#4a235a',
+  width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#111318',
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="es">
+    <html lang="es" className={letra.variable}>
       <body>{children}</body>
     </html>
   );

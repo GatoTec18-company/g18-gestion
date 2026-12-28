@@ -1,3 +1,4 @@
+import Icono from '@/components/ui/Icono';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { contexto } from '@/lib/sesion';
@@ -137,7 +138,7 @@ export default async function Documento({ params, searchParams }) {
         <section className="caja no-imprimir">
           <h2>Fotos de la mercancía devuelta</h2>
           {deLaEmpresa ? <Comprobantes destino="consig_devolucion" id={d.id} lista={d.adjuntos} puedeQuitar={opera} />
-            : d.adjuntos.length ? d.adjuntos.map(a => <div key={a.id}><a href={`/api/comprobante/${a.id}`} target="_blank" rel="noreferrer">📎 {a.nombre}</a></div>) : <p className="muted">Sin fotos.</p>}
+            : d.adjuntos.length ? d.adjuntos.map(a => <div key={a.id}><a href={`/api/comprobante/${a.id}`} target="_blank" rel="noreferrer"><Icono n="clip" /> {a.nombre}</a></div>) : <p className="muted">Sin fotos.</p>}
         </section>)}
     </>
   );
