@@ -4,12 +4,13 @@ import { transaccion } from '@/lib/db';
 import { fechaValida, monto, texto } from '@/lib/entrada';
 import { hoy } from '@/lib/fechas';
 import { cop } from '@/lib/formato';
+import { numeroCompra } from '@/lib/proveedores';
 import { anotaVendidos, numeroVenta, veTodosVendidos } from '@/lib/ventasProductos';
 import { anularDocumento, apartar, meter, MOTIVOS, numeroInv, sacar } from '@/lib/inventarioMov';
-import { aplicarCarga, costoPromedio, leerSeriales, registrarConteo, revisarCarga } from '@/lib/inventario';
+import { aplicarCarga, leerSeriales, registrarConteo, revisarCarga } from '@/lib/inventario';
 import { guardarDatosProducto } from '@/lib/productos';
 import { accion, exigir } from './comun';
-import { corto, guardarVendidos, leerRenglones, nuevoDocumento, plata, quedaContado, unidades, uuid } from './renglones';
+import { corto, entrarABodega, guardarVendidos, leerRenglones, nuevoDocumento, plata, quedaContado, unidades, uuid } from './renglones';
 
 const resumen = r => `${r.numero}: ${r.contados} ${r.contados === 1 ? 'producto contado' : 'productos contados'}${r.entraron ? `, entran ${r.entraron} ${r.entraron === 1 ? 'unidad' : 'unidades'}` : ''}${r.salieron ? `, salen ${r.salieron} ${r.salieron === 1 ? 'unidad' : 'unidades'}` : ''}${!r.entraron && !r.salieron ? ', todo cuadra con el sistema' : ''}.`;
 
@@ -107,15 +108,7 @@ export const recibirMercancia = accion('inventario', async (ctx, fd) => {
       exigir(!ya, `Esa compra ya se recibió${ya ? ` (${numeroInv(ya)})` : ''}.`);
     }
     const lineas = await leerRenglones(q, fd, { entra: true, conCosto, empresa: ctx.empresaId });
-    d = await nuevoDocumento(q, ctx, 'entrada', { compra, proveedor: c ? c.tienda : corto(fd.get('proveedor'), 120), factura: c ? c.numero_pedido : corto(fd.get('factura'), 60), nota: corto(fd.get('nota'), 300) });
-    await apartar(q, [ctx.empresaId], lineas.map(l => l.p.id));
-    await quedaContado(q, ctx.empresaId, lineas);
-    for (const l of lineas) {
-      const [i] = await q('select existencias, valor, falta_costo from inventario where empresa_id = $1 and producto_id = $2', [ctx.empresaId, l.p.id]);
-      await meter(q, { empresa: ctx.empresaId, producto: l.p.id, tipo: 'entrada', cantidad: l.cantidad, costo: l.costo ?? costoPromedio(i) ?? l.p.costo_ref, seriales: l.seriales, documento: d.doc, documentoId: d.id, usuario: ctx.usuario.id });
-      // El costo de referencia queda con lo último que se pagó
-      if (l.costo !== null && l.costo !== l.p.costo_ref) await q('update productos set costo_ref = $2 where id = $1', [l.p.id, l.costo]);
-    }
+    d = await entrarABodega(q, ctx, lineas, { compra, proveedor: c ? c.tienda : corto(fd.get('proveedor'), 120), factura: c ? c.numero_pedido : corto(fd.get('factura'), 60), nota: corto(fd.get('nota'), 300) });
     if (c && c.estado !== 'entregado') await q(`update compras set estado = 'entregado', actualizado_en = now() where id = $1`, [c.id]);
   }, ctx.usuario.id);
   redirect(`/inventario/doc/${d.id}?nuevo=1`);
@@ -159,6 +152,11 @@ const sinVentaCompleta = async (q, d) => {
   const [v] = d.venta_id ? await q('select numero from ventas where id = $1', [d.venta_id]) : [];
   exigir(!v?.numero, `Esos productos son de la venta ${numeroVenta(v?.numero)}: anula la venta y vuelven a la bodega.`);
 };
+// Lo que entró con una compra a un proveedor sale anulando la compra: así también se quita la deuda
+const sinCompraProveedor = async (q, d) => {
+  const [f] = await q('select numero_compra from facturas_proveedor where documento_id = $1', [d.id]);
+  exigir(!f, `Esa mercancía es de la compra ${numeroCompra(f?.numero_compra)}: anula la compra, para que también se quite la deuda.`);
+};
 export const anularDocumentoInventario = accion('inventario', async (ctx, fd) => {
   const id = texto(fd.get('id')), motivo = corto(fd.get('motivo'), 300);
   exigir(uuid(id), 'Documento no válido.');
@@ -169,6 +167,7 @@ export const anularDocumentoInventario = accion('inventario', async (ctx, fd) =>
     const mias = ctx.empresasCon('inventario');
     exigir(d && mias.includes(d.empresa_id) && (!d.destino_id || mias.includes(d.destino_id)), 'Documento no encontrado.');
     await sinVentaCompleta(q, d);
+    await sinCompraProveedor(q, d);
     r = await anularDocumento(q, d, motivo, ctx.usuario.id);
   }, ctx.usuario.id);
   return { ok: true, mensaje: `${r.doc} anulado: las existencias volvieron a como estaban.${r.aviso}` };

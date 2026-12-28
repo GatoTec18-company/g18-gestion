@@ -673,3 +673,6 @@ button.enlace { background: none; border: 0; padding: 0; font: inherit; color: v
 .cierre-dif { grid-column: 1 / -1; margin: 0; }
 @media (max-width: 700px) { .cierre-fila { grid-template-columns: 1fr; gap: 10px; } .cierre-fila dl div { max-width: none; } .cierre-app { display: flex; justify-content: space-between; align-items: baseline; } }
 .cierre-fila label { display: grid; gap: 5px; font-size: 13px; } .cierre-fila label input { width: 100%; min-height: 42px; padding: 8px 12px; font-size: 18px; font-weight: 600; text-align: right; }
+.compra .formulario { align-items: start; } .compra .para-que { grid-column: span 2; } @media (max-width: 700px) { .compra .para-que { grid-column: 1 / -1; } }
+.formulario > .todo-ancho { grid-column: 1 / -1; } .todo-ancho select, .todo-ancho input { width: 100%; max-width: 260px; }
+.aviso + .kpis { margin-top: 14px; } .tabla-cont + .datos { margin-top: 14px; }

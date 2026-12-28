@@ -5,6 +5,7 @@ import { contexto } from '@/lib/sesion';
 import { cop, fecha, fechaHora, num } from '@/lib/formato';
 import { empresasInventario, puedeVerInventario } from '@/lib/inventario';
 import { numeroInv } from '@/lib/inventarioMov';
+import { numeroCompra } from '@/lib/proveedores';
 import { lineasVenta } from '@/lib/ventasProductos';
 import { Encabezado } from '@/components/ui/Comunes';
 import Acciones from '@/components/ui/Acciones';
@@ -25,7 +26,8 @@ export default async function Documento({ params, searchParams }) {
   const lineas = d.tipo === 'venta' ? (await lineasVenta(id)).map((l, k) => ({ ...l, id: k, producto: l.producto_id, costo_unitario: l.costo_total === null ? null : l.costo_total / l.cantidad, valor: l.costo_total ?? 0 })) : await sql(`select m.id, m.cantidad, m.costo_unitario, m.valor, m.seriales, p.id producto, p.codigo, p.descripcion from inv_movimientos m join productos p on p.id = m.producto_id
     where m.documento_id = $1 and m.tipo not in ('anulacion', 'traslado_entra') order by m.id`, [id]);
   const deVenta = d.venta_id ? await uno('select numero from ventas where id = $1', [d.venta_id]) : null;
-  const anula = !d.anulado_en && !deVenta?.numero && mias.includes(d.empresa_id) && (!d.destino_id || mias.includes(d.destino_id));
+  const compra = d.tipo === 'entrada' ? await uno('select id, numero_compra from facturas_proveedor where documento_id = $1', [id]) : null;
+  const anula = !compra && !d.anulado_en && !deVenta?.numero && mias.includes(d.empresa_id) && (!d.destino_id || mias.includes(d.destino_id));
   return <>
     <Encabezado titulo={`${NOMBRE[d.tipo]} ${numeroInv(d)}`} sub={`${d.destino ? `De ${d.empresa} a ${d.destino}` : `Bodega de ${d.empresa}`} · ${fechaHora(d.creado_en)}`}><Acciones /></Encabezado>
     <p className="no-imprimir"><Link className="btn-sec btn-link" href="/inventario">← Inventario</Link> <Link className="btn-sec btn-link" href={d.tipo === 'venta' ? `/ventas/productos?dia=${d.fecha}` : `/inventario/nuevo?tipo=${d.tipo}`}>Registrar otro</Link></p>
@@ -37,7 +39,7 @@ export default async function Documento({ params, searchParams }) {
           {costos && <><td className="n" data-label="Costo por unidad">{l.costo_unitario === null ? <span className="neg">Falta</span> : cop(l.costo_unitario)}</td><td className="n" data-label="Valor">{cop(Math.abs(l.valor))}</td></>}</tr>)}</tbody>
         <tfoot><tr><td>Total</td><td /><td className="n">{num(lineas.reduce((s, l) => s + Math.abs(l.cantidad), 0))}</td>{costos && <><td /><td className="n">{cop(lineas.reduce((s, l) => s + Math.abs(l.valor), 0))}</td></>}</tr></tfoot></table></div>
       <dl className="datos">
-        {d.motivo && <><dt>Motivo</dt><dd>{d.motivo}</dd></>}{d.proveedor && <><dt>Proveedor</dt><dd>{d.proveedor}</dd></>}{d.factura && <><dt>{d.compra_id ? 'N° de pedido' : 'Factura'}</dt><dd>{d.factura}</dd></>}{d.compra && <><dt>Compra</dt><dd>{d.compra}</dd></>}
+        {d.motivo && <><dt>Motivo</dt><dd>{d.motivo}</dd></>}{d.proveedor && <><dt>Proveedor</dt><dd>{d.proveedor}</dd></>}{compra && <><dt>Compra</dt><dd>{ctx.empresasCon('proveedores').includes(d.empresa_id) ? <Link href={`/proveedores/compra/${compra.id}`}>{numeroCompra(compra.numero_compra)}</Link> : numeroCompra(compra.numero_compra)}</dd></>}{d.factura && <><dt>{d.compra_id ? 'N° de pedido' : 'Factura'}</dt><dd>{d.factura}</dd></>}{d.compra && <><dt>Compra</dt><dd>{d.compra}</dd></>}
         {d.tipo === 'venta' && <><dt>Día de la venta</dt><dd>{fecha(d.fecha)}</dd></>}{d.nota && <><dt>Nota</dt><dd>{d.nota}</dd></>}<dt>Registró</dt><dd>{d.creo ?? '—'}</dd></dl>
     </section>
     {anula && <section className="caja no-imprimir"><h2>Anular <small>devuelve las existencias a como estaban; el documento queda en la historia</small></h2>

@@ -45,7 +45,7 @@ export default async function NuevoDocumento({ searchParams }) {
         <LineasInventario productos={productos} tipo={tipo} costos={costos} totalCompra={compra?.total ?? null} otra={otra?.nombre ?? null} />
         <label className="ancho">Nota<input name="nota" maxLength={300} placeholder="Opcional" /></label>
       </FormAccion>
-      <p className="muted">{tipo === 'entrada' ? 'Esto solo suma la mercancía. El pago se registra aparte, en Compras o en el Libro diario.' : tipo === 'traslado' ? 'Pasa con el mismo costo que tenía. No mueve plata: si una empresa le queda debiendo a la otra, anótalo en Préstamos.' : 'Si solo quieres corregir una cantidad, usa "Contar la bodega".'}</p>
+      <p className="muted">{tipo === 'entrada' ? <>Esto solo suma la mercancía. {ctx.puede('proveedores') ? <>Si es de un proveedor, mejor usa <Link href="/compras/nueva">Registrar compra</Link>: suma a la bodega y también deja la deuda o el pago.</> : 'El pago se registra aparte.'}</> : tipo === 'traslado' ? 'Pasa con el mismo costo que tenía. No mueve plata: si una empresa le queda debiendo a la otra, anótalo en Préstamos.' : 'Si solo quieres corregir una cantidad, usa "Contar la bodega".'}</p>
     </section>}
   </>;
 }

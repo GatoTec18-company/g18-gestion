@@ -1,8 +1,8 @@
 import 'server-only';
 import { monto, texto } from '@/lib/entrada';
 import { hoy } from '@/lib/fechas';
-import { leerSeriales } from '@/lib/inventario';
-import { apartar, numeroInv, sacar } from '@/lib/inventarioMov';
+import { costoPromedio, leerSeriales } from '@/lib/inventario';
+import { apartar, meter, numeroInv, sacar } from '@/lib/inventarioMov';
 import { guardarDatosProducto } from '@/lib/productos';
 import { exigir } from './comun';
 
@@ -65,6 +65,19 @@ export const nuevoDocumento = async (q, ctx, tipo, d) => {
 // Producto que nunca se ha contado y del que se sabe que no había ninguno: desde ahora lleva sus existencias al día
 export const quedaContado = (q, empresa, lineas) => q(`update inventario set contado_en = now() where empresa_id = $1 and producto_id = any($2) and contado_en is null and existencias = 0`, [empresa, lineas.filter(l => l.enCero).map(l => l.p.id)]);
 
+// Suma la mercancía a la bodega (EM). No registra ningún pago.
+export async function entrarABodega(q, ctx, lineas, datos) {
+  const d = await nuevoDocumento(q, ctx, 'entrada', datos);
+  await apartar(q, [ctx.empresaId], lineas.map(l => l.p.id));
+  await quedaContado(q, ctx.empresaId, lineas);
+  for (const l of lineas) {
+    const [i] = await q('select existencias, valor, falta_costo from inventario where empresa_id = $1 and producto_id = $2', [ctx.empresaId, l.p.id]);
+    await meter(q, { empresa: ctx.empresaId, producto: l.p.id, tipo: 'entrada', cantidad: l.cantidad, costo: l.costo ?? costoPromedio(i) ?? l.p.costo_ref, seriales: l.seriales, documento: d.doc, documentoId: d.id, usuario: ctx.usuario.id });
+    // El costo de referencia queda con lo último que se pagó
+    if (l.costo !== null && l.costo !== l.p.costo_ref) await q('update productos set costo_ref = $2 where id = $1', [l.p.id, l.costo]);
+  }
+  return d;
+}
 
 // Guarda qué se vendió (VP) y lo descuenta de la bodega. No toca la caja.
 export async function guardarVendidos(q, ctx, { fecha, venta = null, nota = null, lineas }) {

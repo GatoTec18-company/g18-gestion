@@ -47,7 +47,7 @@ export default async function Compras({ searchParams }) {
 
   return (
     <>
-      <Encabezado titulo="Compras" sub="Compras de Amazon que llegan solas del correo · seguimiento y de dónde salió la plata" />
+      <Encabezado titulo="Compras en línea" sub="Compras de Amazon que llegan solas del correo · seguimiento y de dónde salió la plata" />
       {!conectado.length && (
         <div className="aviso error" style={{ marginBottom: 14 }}>
           Todavía no está conectado el correo. {ctx.esAdmin ? <Link href="/configuracion/correo">Conéctalo aquí</Link> : 'Pídele al administrador que lo conecte.'} Mientras tanto puedes agregar compras a mano abajo.

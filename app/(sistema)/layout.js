@@ -32,7 +32,9 @@ const MENU = [
     ['/consignacion?tab=entregas', 'Entregas a tiendas', 'consignacion'],
     ['/mi-consignacion', 'Mi consignación', 'mi_consignacion'],
     ['/mi-tienda', 'Mi tienda', 'mi_tienda']]],
-  ['Compras', 'carrito', [['/compras', 'Compras', 'compras']]],
+  ['Compras', 'carrito', [
+    ['/compras/nueva', 'Registrar compra', 'proveedores'],
+    ['/compras', 'Compras en línea', 'compras']]],
   ['Finanzas y caja', 'billete', [
     ['/libro', 'Libro diario', 'libro'],
     ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos'],
@@ -59,7 +61,7 @@ const MENU = [
     ['/historial', 'Historial de cambios', 'admin']]],
   ['Configuración', 'ajustes', [['/configuracion', 'Configuración', 'configuracion']]],
 ];
-const ICONO = { '/ventas/nueva': 'carrito', '/pedidos': 'caja', '/libro': 'libro', '/mi-consignacion': 'tienda', '/mi-tienda': 'tienda', '/mis-horas': 'reloj', '/mi-sueldo': 'billete' };
+const ICONO = { '/ventas/nueva': 'carrito', '/compras': 'carrito', '/compras/nueva': 'carrito', '/pedidos': 'caja', '/libro': 'libro', '/mi-consignacion': 'tienda', '/mi-tienda': 'tienda', '/mis-horas': 'reloj', '/mi-sueldo': 'billete' };
 // Barra de abajo en el celular: las 4 primeras que la persona pueda ver, en este orden; lo demás va en "Menú"
 const BARRA = ['/mi-consignacion', '/mi-tienda', '/mis-horas', '/mi-sueldo', '/', '/libro', '/pedidos', '/compras', '/ventas/nueva', '/ventas', '/cartera', '/clientes', '/alertas'];
 
