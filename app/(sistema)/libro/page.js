@@ -118,6 +118,7 @@ export default async function Libro({ searchParams }) {
           <h2>Registrar ventas del día</h2>
           <FormVentasDia key={`${e}-${diaElegido}`} hoy={diaElegido} cuentaEfectivo={cuentasEfectivo[0]}
             cuentasBanco={cuentasBanco} porDia={porDia} />
+          <p><Link href={`/ventas/cierre?dia=${diaElegido > hoy ? hoy : diaElegido}`}>Traer el total desde las ventas registradas</Link> <span className="muted">la app lo suma y tú lo confirmas</span></p>
           {anotaVendidos(ctx) && <p><Link href={`/ventas/productos?dia=${diaElegido > hoy ? hoy : diaElegido}`}>Anotar qué productos se vendieron</Link> <span className="muted">para descontarlos de la bodega</span></p>}
         </section>
         <section className="caja">

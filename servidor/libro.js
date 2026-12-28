@@ -3,8 +3,35 @@ import { redirect } from 'next/navigation';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { transaccion } from '@/lib/db';
 import { fechaValida, monto, texto } from '@/lib/entrada';
+import { hoy } from '@/lib/fechas';
 import { guardarComprobante } from '@/lib/comprobantes';
 import { accion, deLaEmpresa, exigir } from './comun';
+
+// Deja el total del día de cada cuenta en el valor dado (0 = borrarlo). `antes`: lo que veía la persona al guardar.
+async function ponerVentasDia(q, empresa, fecha, lineas) {
+  let n = 0;
+  await q('select pg_advisory_xact_lock(hashtext($1))', [`ventas-dia ${empresa} ${fecha}`]);   // dos personas a la vez no lo repiten
+  for (const l of lineas) {
+    const [c] = await q('select id, nombre from cuentas where id = $1 and empresa_id = $2', [l.cuenta, empresa]);
+    exigir(c, 'Cuenta no válida.');
+    const ex = await q(`select id, monto from movimientos where empresa_id = $1 and fecha = $2 and cuenta_id = $3
+                          and tipo = 'ingreso' and clase = 'operacion' and concepto like 'Ventas del día%'`, [empresa, fecha, c.id]);
+    const habia = ex.reduce((s, x) => s + Number(x.monto), 0);
+    exigir(l.antes === undefined || l.antes === habia, `Alguien cambió el total de ${c.nombre} mientras lo revisabas. Vuelve a abrir el cierre.`);
+    if (ex.length > 1) { // por si quedó repetido: se deja uno solo
+      await q('delete from movimientos where id = any($1)', [ex.slice(1).map(x => x.id)]);
+    }
+    if (ex.length && l.valor > 0) {
+      if (Number(ex[0].monto) !== l.valor) { await q('update movimientos set monto = $2 where id = $1', [ex[0].id, l.valor]); n++; }
+    } else if (ex.length) {
+      await q('delete from movimientos where id = $1', [ex[0].id]); n++;
+    } else if (l.valor > 0) {
+      await q(`insert into movimientos (empresa_id, fecha, tipo, cuenta_id, monto, concepto) values ($1,$2,'ingreso',$3,$4,$5)`,
+        [empresa, fecha, c.id, l.valor, `Ventas del día (${c.nombre.toLowerCase()})`]); n++;
+    }
+  }
+  return n;
+}
 
 // Ventas del día (como la fila del día en la hoja: una casilla de efectivo y una de cuentas).
 // Guardar de nuevo el mismo día REEMPLAZA el valor; dejarlo en 0 lo borra. Se reparte en los bolsillos.
@@ -16,28 +43,28 @@ export const guardarVentasDia = accion('libro', async (ctx, fd) => {
     { cuenta: texto(fd.get('cuenta_banco')), valor: monto(fd.get('banco')) ?? 0 },
   ].filter(l => l.cuenta);
   exigir(lineas.every(l => l.valor >= 0), 'Los valores no pueden ser negativos.');
-  const cambios = await transaccion(async q => {
-    let n = 0;
-    for (const l of lineas) {
-      const [c] = await q('select id, nombre from cuentas where id = $1 and empresa_id = $2', [l.cuenta, ctx.empresaId]);
-      exigir(c, 'Cuenta no válida.');
-      const ex = await q(`select id, monto from movimientos where empresa_id = $1 and fecha = $2 and cuenta_id = $3
-                            and tipo = 'ingreso' and clase = 'operacion' and concepto like 'Ventas del día%'`, [ctx.empresaId, fecha, c.id]);
-      if (ex.length > 1) { // por si quedó repetido: se deja uno solo
-        await q('delete from movimientos where id = any($1)', [ex.slice(1).map(x => x.id)]);
-      }
-      if (ex.length && l.valor > 0) {
-        if (Number(ex[0].monto) !== l.valor) { await q('update movimientos set monto = $2 where id = $1', [ex[0].id, l.valor]); n++; }
-      } else if (ex.length) {
-        await q('delete from movimientos where id = $1', [ex[0].id]); n++;
-      } else if (l.valor > 0) {
-        await q(`insert into movimientos (empresa_id, fecha, tipo, cuenta_id, monto, concepto) values ($1,$2,'ingreso',$3,$4,$5)`,
-          [ctx.empresaId, fecha, c.id, l.valor, `Ventas del día (${c.nombre.toLowerCase()})`]); n++;
-      }
-    }
-    return n;
-  }, ctx.usuario.id);
+  const cambios = await transaccion(q => ponerVentasDia(q, ctx.empresaId, fecha, lineas), ctx.usuario.id);
   return { ok: true, mensaje: cambios ? 'Ventas del día guardadas y repartidas en los bolsillos.' : 'No había cambios.', t: Date.now() };
+});
+
+// Cierre de ventas del día: la persona compara lo que la app propone con lo que hay y confirma cuenta por cuenta.
+// Una casilla vacía no cambia nada; para borrar un total se escribe 0.
+export const cerrarDia = accion('libro', async (ctx, fd) => {
+  const fecha = texto(fd.get('fecha'));
+  exigir(fechaValida(fecha), 'Elige el día.');
+  exigir(fecha <= hoy(), 'Ese día todavía no ha llegado.');
+  const lineas = [];
+  for (const cuenta of new Set(fd.getAll('cuenta').map(String))) {
+    exigir(/^[0-9a-f-]{36}$/i.test(cuenta), 'Cuenta no válida.');
+    const escrito = texto(fd.get(`valor_${cuenta}`));
+    if (escrito === null) continue;
+    const valor = monto(escrito);
+    exigir(valor !== null && valor >= 0, 'Revisa los valores: solo números, sin signos.');
+    lineas.push({ cuenta, valor, antes: Number(fd.get(`antes_${cuenta}`)) || 0 });
+  }
+  exigir(lineas.length, 'Escribe cuánto entró.');
+  const cambios = await transaccion(q => ponerVentasDia(q, ctx.empresaId, fecha, lineas), ctx.usuario.id);
+  return { ok: true, mensaje: cambios ? 'Total del día confirmado: quedó en el Libro diario y repartido en los bolsillos.' : 'El Libro diario ya tenía ese total.', t: Date.now() };
 });
 
 // Datos de un egreso/ingreso tomados del formulario, validados contra la empresa activa

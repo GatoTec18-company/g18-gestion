@@ -20,6 +20,7 @@ const MENU = [
   ['Ventas', 'recibo', [
     ['/ventas/nueva', 'Vender', 'vender'],
     ['/ventas', 'Todas las ventas', 'ventas_registrar'],
+    ['/ventas/cierre', 'Cierre del día', 'libro'],
     ['/ventas/productos', 'Productos vendidos', 'vendidos'],
     ['/pedidos', 'Pedidos bajo encargo', 'pedidos']]],
   ['Inventario', 'caja', [

@@ -666,3 +666,10 @@ button.enlace { background: none; border: 0; padding: 0; font: inherit; color: v
 .barra-recibo { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; } .recibo-extra { max-width: 520px; margin-top: 16px; }
 .recibo-lineas { list-style: none; margin: 0 0 14px; padding: 0; } .recibo-lineas li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--borde); } .recibo-lineas span { min-width: 0; overflow-wrap: anywhere; } .recibo-lineas small { display: block; color: var(--suave); }
 .vender .quitar { justify-self: start; width: auto; } .barra-recibo + .aviso { margin-bottom: 14px; }
+/* Cierre del día: una fila por cuenta */
+.cierre-fila { display: grid; grid-template-columns: minmax(0, 1.5fr) auto minmax(150px, 220px); gap: 6px 24px; align-items: start; padding: 14px 0; border-bottom: 1px solid var(--borde); }
+.cierre-fila h3 { margin: 0 0 6px; } .cierre-fila dl { margin: 0; display: grid; gap: 3px; } .cierre-fila dl div { display: flex; gap: 10px; justify-content: space-between; max-width: 300px; }
+.cierre-fila dt { opacity: .75; } .cierre-fila dd { margin: 0; } .cierre-app { display: grid; gap: 4px; text-align: right; } .cierre-app b { font-size: 20px; }
+.cierre-dif { grid-column: 1 / -1; margin: 0; }
+@media (max-width: 700px) { .cierre-fila { grid-template-columns: 1fr; gap: 10px; } .cierre-fila dl div { max-width: none; } .cierre-app { display: flex; justify-content: space-between; align-items: baseline; } }
+.cierre-fila label { display: grid; gap: 5px; font-size: 13px; } .cierre-fila label input { width: 100%; min-height: 42px; padding: 8px 12px; font-size: 18px; font-weight: 600; text-align: right; }
