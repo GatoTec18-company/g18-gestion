@@ -4,11 +4,11 @@ import { requerir } from '@/lib/sesion';
 import { cop, fecha, nombreMes } from '@/lib/formato';
 import { Encabezado } from '@/components/ui/Comunes';
 import Icono from '@/components/ui/Icono';
-import { VentasAcumuladas, VentasYFlujo } from '@/components/ui/Graficos';
+import { Anillo, DistribucionGastos, VentasMensuales, VentasYFlujo } from '@/components/ui/Graficos';
 import ListaAlertas from '@/components/ui/ListaAlertas';
 import { alertasRapidas } from '@/lib/alertas';
 import { metaConjunta, veTodasLasEmpresas } from '@/lib/metaConjunta';
-import { actividad, agrupar, leerPeriodo, masDias, mercanciaEnTiendas, PERIODOS, porCobrar, serieDiaria, sumar } from '@/lib/tablero';
+import { actividad, agrupar, detalleCartera, leerPeriodo, masDias, mercanciaEnTiendas, PERIODOS, porCobrar, serieDiaria, sumar } from '@/lib/tablero';
 
 const Cab = ({ icono, titulo, children }) => <div className="caja-cab"><span className="ico-caja"><Icono n={icono} /></span><div><h2>{titulo}</h2>{children && <p>{children}</p>}</div></div>;
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -63,7 +63,7 @@ export default async function Panel({ searchParams }) {
   // Una sola lectura: 12 meses hasta el final del período (y el período con el que se compara)
   const inicio = [`${+p.corte.slice(0, 4) - 1}-${p.corte.slice(5, 7)}-01`, p.antesDesde, p.desde].sort()[0];
   const mesAntes = masDias(mesInicio, -1).slice(0, 7);
-  const [serie, cxc, act, tiendas, conjunta, veTodas, saldo, bols, gastos, ped, avisos, libro] = await Promise.all([
+  const [serie, cxc, act, tiendas, conjunta, veTodas, saldo, bols, gastos, ped, avisos, libro, cartera] = await Promise.all([
     serieDiaria(e, inicio, p.corte),
     porCobrar(e),
     verLibro ? actividad(e) : null,
@@ -90,11 +90,11 @@ export default async function Panel({ searchParams }) {
     uno(`select count(*) filter (where alerta = 'FALTA VALOR') sin_valor, count(*) filter (where alerta = 'POR PEDIR') por_pedir from v_pedidos where empresa_id = $1`, [e]),
     alertasRapidas(ctx),
     uno(`select min(fecha) desde from movimientos where empresa_id = $1 and clase = 'operacion'`, [e]),
+    detalleCartera(e),
   ]);
   const a = sumar(serie.dias, p.desde, p.corte), b = sumar(serie.dias, p.antesDesde, p.antesHasta);
   // Un período anterior a medias (la app empezó a usarse en la mitad) no sirve para comparar
   const parcial = libro.desde && libro.desde > p.antesDesde ? libro.desde : null;
-  const totalGastos = gastos.reduce((s, g) => s + g.monto, 0);
   const pasados = bols.filter(x => x.gasto > x.le_toco).length;
   const meta = veTodas ? conjunta.meta : null;
 
@@ -114,6 +114,18 @@ export default async function Panel({ searchParams }) {
   const suma = (m, dia) => del(m).reduce((s, d) => s + (+d.fecha.slice(8) <= dia ? d.ventas : 0), 0);
   const evolucion = Array.from({ length: Math.max(largo(mes), largo(mesAntes)) }, (_, i) => i + 1).map(dia => ({
     dia, actual: dia <= +p.corte.slice(8) ? suma(mes, dia) : null, anterior: hayAntes && dia <= largo(mesAntes) ? suma(mesAntes, dia) : null }));
+
+  // Cartera por vencimiento
+  const TRAMOS = [['Sin vencer', 0, 0, 'var(--serie-2)'], ['1 a 7 días vencida', 1, 7, 'var(--ambar)'], ['8 a 15 días vencida', 8, 15, 'var(--serie-5)'], ['16 a 30 días vencida', 16, 30, 'var(--rojo)'], ['Más de 30 días vencida', 31, Infinity, 'var(--rojo)']];
+  const tramos = TRAMOS.map(([t, de, a_, c]) => { const l = cartera.filter(x => x.dias >= de && x.dias <= a_); return { t, c, n: l.length, monto: l.reduce((s, x) => s + x.monto, 0) }; });
+  const mayorTramo = Math.max(1, ...tramos.map(t => t.monto));
+  const verClientes = ctx.puede('cartera') || ctx.puede('revision');
+  const vencidas = cartera.filter(x => x.dias > 0).sort((x, y) => y.dias - x.dias || y.monto - x.monto);
+  // Inventario en tiendas
+  const deEstado = k => tiendas.productos.filter(x => x.estado === k);
+  const faltantes = [...deEstado('agotado'), ...deEstado('pocas').sort((x, y) => x.disponible / x.entregado - y.disponible / y.entregado)];
+  // Ventas: el mes en curso contra el anterior, solo si el anterior está completo
+  const notaMeses = `Lo vendido cada mes, se haya cobrado o no${libro.desde && !libro.desde.endsWith('-01') && barras.mes.some(m => libro.desde.startsWith(m.k)) ? `. El Libro diario empezó el ${corta(libro.desde)}, así que ese mes está incompleto` : ''}`;
 
   // Actividad reciente
   const CLASE = { financiada: 'Registrada en seguimiento de ventas', pedido: 'Pedido entregado', consignacion: 'Vendido por la tienda' };
@@ -165,12 +177,40 @@ export default async function Panel({ searchParams }) {
         {a.sinUbicar > 0 && <p className="aviso error">Hay {cop(a.sinUbicar)} en cobros o abonos registrados que no se ven en el total del Libro diario de esos días. Puede que falte anotarlos o que hayan entrado a la otra empresa.</p>}
       </details>
 
-      <VentasYFlujo datos={barras} />
-      <div className={verCostos ? 'panel-graficos' : ''}>
+      <div className="panel-graficos">
         <section className="caja">
-          <Cab icono="proyeccion" titulo="Evolución de ventas">Lo que se va sumando en el mes{antesCompleto ? ', contra el anterior' : libro.desde ? `. Se comparará con el mes anterior cuando haya uno completo (el libro empezó el ${corta(libro.desde)})` : ''}</Cab>
-          <VentasAcumuladas dias={evolucion} mes={nombreMes(mes)} mesAnterior={nombreMes(mesAntes)} />
+          <VentasMensuales icono={<Icono n="proyeccion" />} meses={barras.mes} dias={evolucion} mes={nombreMes(mes)} mesAnterior={nombreMes(mesAntes)} notaMeses={notaMeses}
+            notaDias={`Lo que se va sumando en ${nombreMes(mes)}${antesCompleto ? ', contra el mes anterior' : '. Se comparará cuando haya un mes anterior completo'}`} />
         </section>
+        <section className="caja"><DistribucionGastos icono={<Icono n="billete" />} gastos={gastos.map(g => ({ t: g.categoria ?? 'Sin categoría', v: g.monto }))} periodo={P.titulo} /></section>
+      </div>
+      <div className="panel-mitades">
+        <section className="caja">
+          <Cab icono="tarjeta" titulo="Cartera">{cop(cxc.total)} por cobrar hoy{verClientes && <> · <Link href="/cartera">Ver todo</Link></>}</Cab>
+          {cartera.length === 0 ? <p className="vacio">Nadie debe nada en este momento.</p> : <>
+            <div className="barras-h dos-lineas">{tramos.map(t => (
+              <div key={t.t} className={`barra-h${t.n ? '' : ' apagada'}`}><span>{t.t}</span><span className="n">{cop(t.monto)}</span><span className="muted n">{t.n}</span>
+                <div className="pista"><div style={{ width: `${(t.monto / mayorTramo) * 100}%`, '--c': t.c }} /></div></div>))}</div>
+            {verClientes && vencidas.length > 0 && <><h3 className="sub-graf">Vencidas</h3>
+              <ul className="actividad">{vencidas.slice(0, 4).map((x, i) => <li key={i}><span className="fe neg">{x.dias} {x.dias === 1 ? 'día' : 'días'}</span><span className="tx">{puedeIr(x.href) ? <Link href={x.href}>{x.quien}</Link> : x.quien}<small>{x.detalle} · vencía el {corta(x.vence)}</small></span><b>{cop(x.monto)}</b></li>)}</ul>
+              {vencidas.length > 4 && <p className="muted">Y {vencidas.length - 4} más.</p>}</>}
+          </>}
+        </section>
+        <section className="caja">
+          <Cab icono="caja" titulo="Inventario">En tiendas a consignación: {tiendas.unidades} {tiendas.unidades === 1 ? 'unidad' : 'unidades'} · {cop(tiendas.valor)}</Cab>
+          {tiendas.productos.length === 0 ? <p className="vacio">No hay mercancía en tiendas.</p> : <>
+            <Anillo centro={tiendas.productos.length === 1 ? 'producto' : 'productos'}
+              partes={[['disponible', 'Disponibles', 'var(--serie-3)'], ['pocas', 'Quedan pocas', 'var(--ambar)'], ['agotado', 'Agotados', 'var(--rojo)']].map(([k, t, c]) => ({ t, c, v: deEstado(k).length }))} />
+            {faltantes.length > 0 ? <><h3 className="sub-graf">Alertas</h3>
+              <ul className="actividad">{faltantes.slice(0, 4).map((x, i) => <li key={i}><span className={`punto ${x.estado}`} aria-hidden="true" /><span className="tx">{x.nombre}<small>{x.estado === 'agotado' ? 'Sin unidades en la tienda' : 'Queda la tercera parte o menos'}</small></span><b>{x.disponible} de {x.entregado}</b></li>)}</ul>
+              {faltantes.length > 4 && <p className="muted">Y {faltantes.length - 4} más.</p>}</> : <p className="muted">Ningún producto agotado ni por agotarse.</p>}
+          </>}
+          <p className="nota-graf"><Icono n="alerta" /><span>Tu bodega todavía no tiene inventario registrado. Sus existencias y alertas saldrán aquí en la fase de Inventario.</span></p>
+        </section>
+      </div>
+
+      <VentasYFlujo datos={barras} />
+      <div className={verCostos ? 'panel-mitades' : ''}>
         {verCostos && <section className="caja">
           <Cab icono="barras" titulo="Rentabilidad">{P.titulo} · solo ventas con costo registrado</Cab>
           {a.conCosto > 0 ? <>
@@ -179,36 +219,6 @@ export default async function Panel({ searchParams }) {
           </> : <p className="vacio">Ninguna venta de este período tiene su costo registrado.</p>}
           {a.cobertura < 0.95 && a.ventas > 0 && <p className="muted">Faltan los costos de {cop(a.ventas - a.conCosto)} vendidos. El Libro diario guarda el total del día, sin decir qué se vendió ni cuánto costó.</p>}
         </section>}
-      </div>
-
-      <h2 className="seccion">Actividad reciente</h2>
-      <div className="panel-mitades">
-        <Actividad icono="recibo" titulo="Últimas ventas" sub="Lo vendido, aunque falte cobrarlo." filas={ultimasVentas} vacio="Todavía no hay ventas." />
-        {act && <Actividad icono="carrito" titulo="Últimas compras" sub="Mercancía, pedidos y equipos." filas={act.compras.map(m => delLibro(m))} vacio="Todavía no hay compras." />}
-        {act && <Actividad icono="tarjeta" titulo="Últimos pagos" sub="Proveedores, nómina, servicios y demás." filas={act.pagos.map(m => delLibro(m))} vacio="Todavía no hay pagos." />}
-        {act && <Actividad icono="libro" titulo="Movimientos de caja" sub="Todo lo que entró y salió." href="/libro" filas={act.caja.map(m => delLibro(m, true))} vacio="Todavía no hay movimientos." />}
-        <section className="caja">
-          <Cab icono="caja" titulo="Alertas de inventario">Existencias propias y en tiendas</Cab>
-          <ul className="alertas">
-            <li><Icono n="alerta" /><span><b>Bodega propia: sin inventario registrado</b><br /><span className="muted">Las alertas de existencias bajas saldrán aquí cuando exista el módulo de inventario.</span></span></li>
-            <li><Icono n="tienda" /><span>En tiendas a consignación: <b>{tiendas.unidades}</b> {tiendas.unidades === 1 ? 'unidad' : 'unidades'} por <b>{cop(tiendas.valor)}</b>{tiendas.agotados > 0 && <><br /><span className="muted">{tiendas.agotados} {tiendas.agotados === 1 ? 'producto agotado' : 'productos agotados'} en la tienda</span></>}</span></li>
-          </ul>
-        </section>
-        <section className="caja">
-          <Cab icono="campana" titulo="Alertas"><Link href="/alertas">Ver todas</Link></Cab>
-          <ListaAlertas lista={avisos} max={4} />
-        </section>
-      </div>
-
-      <h2 className="seccion">Caja y gastos</h2>
-      <div className="panel-graficos">
-        <section className="caja">
-          <Cab icono="barras" titulo="Gastos por categoría">{P.titulo}</Cab>
-          {gastos.length === 0 ? <p className="vacio">Sin gastos en este período.</p> : <div className="barras-h dos-lineas">{gastos.map(g => (
-            <div key={g.categoria ?? 'sin'} className="barra-h"><span>{g.categoria ?? 'Sin categoría'}</span><span className="n">{cop(g.monto)}</span>
-              <span className="muted n">{totalGastos ? Math.round((g.monto / totalGastos) * 100) : 0} %</span>
-              <div className="pista"><div style={{ width: `${(g.monto / Math.max(1, gastos[0].monto)) * 100}%`, background: 'var(--marca-2)' }} /></div></div>))}</div>}
-        </section>
         <section className="caja">
           <Cab icono="meta" titulo="Estado de la caja">{nombreMes(mes)}</Cab>
           <ul className="alertas">
@@ -219,6 +229,19 @@ export default async function Panel({ searchParams }) {
           </ul>
         </section>
       </div>
+
+      <h2 className="seccion">Actividad reciente</h2>
+      <div className="panel-mitades">
+        <Actividad icono="recibo" titulo="Últimas ventas" sub="Lo vendido, aunque falte cobrarlo." filas={ultimasVentas} vacio="Todavía no hay ventas." />
+        {act && <Actividad icono="carrito" titulo="Últimas compras" sub="Mercancía, pedidos y equipos." filas={act.compras.map(m => delLibro(m))} vacio="Todavía no hay compras." />}
+        {act && <Actividad icono="tarjeta" titulo="Últimos pagos" sub="Proveedores, nómina, servicios y demás." filas={act.pagos.map(m => delLibro(m))} vacio="Todavía no hay pagos." />}
+        {act && <Actividad icono="libro" titulo="Movimientos de caja" sub="Todo lo que entró y salió." href="/libro" filas={act.caja.map(m => delLibro(m, true))} vacio="Todavía no hay movimientos." />}
+        <section className="caja ancha">
+          <Cab icono="campana" titulo="Alertas"><Link href="/alertas">Ver todas</Link></Cab>
+          <ListaAlertas lista={avisos} max={4} />
+        </section>
+      </div>
+
       <section className="caja">
         <h2>Bolsillos <small>saldo acumulado al cierre de {nombreMes(mes)}</small></h2>
         <div className="tabla-cont"><table className="tarjetas">
