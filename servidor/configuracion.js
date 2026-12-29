@@ -185,6 +185,29 @@ export const guardarCategoria = accion('configuracion', async (ctx, fd) => {
   return { ok: true, mensaje: 'Categoría guardada.' };
 });
 
+// Topes mensuales de gasto por categoría. Vacío = sin tope.
+export const guardarTopes = accion('configuracion', async (ctx, fd) => {
+  const topes = [...fd.keys()].filter(k => /^tope_[0-9a-f-]{36}$/i.test(k)).map(k => ({ id: k.slice(5), escrito: texto(fd.get(k)), valor: monto(fd.get(k)) }));
+  exigir(topes.length, 'No hay categorías para guardar.');
+  exigir(topes.every(t => t.escrito === null || (t.valor > 0 && t.valor < 1e11)), 'Cada tope debe ser un valor mayor que cero, o quedar vacío si no quieres tope.');
+  await transaccion(async q => {
+    for (const t of topes) {
+      await deLaEmpresa(q, 'categorias_gasto', t.id, ctx.empresaId);
+      await q('update categorias_gasto set tope = $2 where id = $1 and tope is distinct from $2::numeric', [t.id, t.escrito === null ? null : t.valor]);
+    }
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: 'Topes guardados.' };
+});
+
+// Margen aproximado de cada empresa: solo sirve para la utilidad estimada. Vacío = no estimar.
+export const guardarMargen = accion('configuracion', async (ctx, fd) => {
+  const filas = ctx.empresasCon('configuracion').filter(e => fd.has(`margen_${e}`)).map(e => { const t = texto(fd.get(`margen_${e}`)); return { e, t, v: t === null ? null : Number(t.replace('%', '').replace(',', '.')) }; });
+  exigir(filas.length, 'No hay empresas para guardar.');
+  exigir(filas.every(f => f.t === null || (Number.isFinite(f.v) && f.v > 0 && f.v < 100)), 'Escribe un número mayor que 0 y menor que 100, o déjalo vacío.');
+  await transaccion(async q => { for (const f of filas) await q('update empresas set margen_estimado = $2 where id = $1', [f.e, f.v]); }, ctx.usuario.id);
+  return { ok: true, mensaje: 'Margen guardado. La utilidad estimada ya lo usa.' };
+});
+
 export const guardarGastoFijo = accion('configuracion', async (ctx, fd) => {
   const id = texto(fd.get('id'));
   const concepto = texto(fd.get('concepto'));

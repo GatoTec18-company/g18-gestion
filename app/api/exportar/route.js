@@ -4,6 +4,8 @@ import { mesActual } from '@/lib/fechas';
 import { flujoPorMes, GRUPOS } from '@/lib/reportes';
 import { resumenMes } from '@/lib/resumenMes';
 import { mesVecino } from '@/lib/formato';
+import { debemos, nosDeben } from '@/lib/saldos';
+import { GRUPOS_OPERACION, utilidadPorMes } from '@/lib/utilidad';
 import { bodega, ESTADO_BODEGA } from '@/lib/inventario';
 import { leerFiltros, REPORTES, totales } from '@/lib/consignacionReportes';
 
@@ -49,6 +51,21 @@ const TIPOS = {
     return { permiso: 'reportes', nombre: `a_donde_se_fue_la_plata_${mes}`, secciones: [{
       columnas: [['Concepto', 0], ...filas.map((f, i) => [f.mes, x => x[1](filas[i])])],
       filas: conceptos }] };
+  },
+  async saldos(ctx) {
+    const [aFavor, deudas] = await Promise.all([nosDeben(ctx), debemos(ctx)]);
+    const nombre = Object.fromEntries(ctx.usuario.empresas.map(e => [e.id, e.nombre]));
+    const columnas = [['Quién', 'quien'], ['Detalle', 'detalle'], ['Empresa', x => nombre[x.empresa_id] ?? 'Compartido'], ['Fecha de pago', 'vence'], ['Días de atraso', 'dias'], ['Valor', 'monto']];
+    return { permiso: 'cartera', nombre: 'me_deben_y_debo', secciones: [{ titulo: 'ME DEBEN', columnas, filas: aFavor.cartera }, { titulo: 'PRÉSTAMOS POR COBRAR', columnas, filas: aFavor.prestamos }, { titulo: 'DEBO PAGAR (solo lo anotado)', columnas, filas: deudas.lista },
+      { titulo: 'PAGOS A PROVEEDORES SIN LA COMPRA ANOTADA', columnas: [['Proveedor', 'nombre'], ['Empresa', 'empresa'], ['Valor', 'monto']], filas: deudas.sinCompra }] };
+  },
+  async utilidad(ctx, mes) {
+    const { meses } = await utilidadPorMes(ctx.empresasCon('reportes'), mesVecino(mes, -5), mes);
+    const conceptos = [['Mostrador', r => r.mostrador], ['Financiadas', r => r.financiada], ['Pedidos entregados', r => r.pedido], ['Consignación', r => r.consignacion], ['Devoluciones de clientes', r => -r.devuelto], ['VENDIDO', r => r.ventas],
+      ['Costo conocido de lo vendido', r => -r.costo], ['Vendido sin saber el costo', r => r.sinCosto], ...GRUPOS_OPERACION.map(g => [g, r => -(r.grupos[g] ?? 0)]), ['GASTOS DE OPERACIÓN', r => -r.operacion],
+      ['UTILIDAD', r => r.utilidad ?? 'Falta el costo'], ['¿Es estimada?', r => (r.utilidad === null ? '' : r.estimada ? 'Sí' : 'No')], ['Parte de los créditos que pagó deuda', r => r.capital]];
+    return { permiso: 'reportes', nombre: `utilidad_${mes}`, secciones: [...meses].reverse().map(m => { const cols = [...m.cada.map(r => [r.nombre, r]), ...(m.cada.length > 1 ? [['Las dos', m.dos]] : [])];
+      return { titulo: `${m.mes}${m.enCurso ? ` (hasta ${m.corte})` : ''}`, columnas: [['Concepto', 0], ...cols.map(([t, r]) => [t, x => x[1](r)])], filas: conceptos }; }) };
   },
   async proveedores(ctx) {
     const [saldos, facturas] = await Promise.all([

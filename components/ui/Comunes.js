@@ -10,12 +10,12 @@ export function Encabezado({ titulo, sub, children }) {
   );
 }
 
-export function SelectorMes({ mes, ruta }) {
+export function SelectorMes({ mes, ruta, extra = '' }) {
   return (
     <div className="mes-nav">
-      <Link href={`${ruta}?mes=${mesVecino(mes, -1)}`} aria-label="Mes anterior">‹</Link>
+      <Link href={`${ruta}?mes=${mesVecino(mes, -1)}${extra}`} aria-label="Mes anterior">‹</Link>
       <span>{nombreMes(mes)}</span>
-      <Link href={`${ruta}?mes=${mesVecino(mes, 1)}`} aria-label="Mes siguiente">›</Link>
+      <Link href={`${ruta}?mes=${mesVecino(mes, 1)}${extra}`} aria-label="Mes siguiente">›</Link>
     </div>
   );
 }

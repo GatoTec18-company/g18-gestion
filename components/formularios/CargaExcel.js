@@ -1,14 +1,14 @@
 'use client';
-import { startTransition, useActionState, useEffect, useState } from 'react';
+import { startTransition, useEffect, useState } from 'react';
 import { cop, num } from '@/lib/formato';
 import { leerExcel } from '@/lib/excelLeer';
-import { agregarEmpresa } from './useEnvio';
+import { agregarEmpresa, useAccion } from './useEnvio';
 
 const NOMBRE = { codigo: 'Código', descripcion: 'Descripción', referencia: 'Referencia', maneja_serial: 'Maneja serial', costo: 'Costo', precio: 'Precio de venta', minimo: 'Mínimo', cantidad: 'Cantidad', seriales: 'Seriales' };
 
 // Dos pasos: subir y revisar (no guarda nada), y confirmar.
 export default function CargaExcel({ action, costos }) {
-  const [estado, accion, enviando] = useActionState(action, null);
+  const [estado, accion, enviando] = useAccion(action);
   const [archivo, setArchivo] = useState(null), [error, setError] = useState(null), [clave, setClave] = useState(0);
   const mandar = (filas, aplicar) => { const fd = agregarEmpresa(new FormData()); fd.set('filas', JSON.stringify(filas)); if (aplicar) fd.set('aplicar', 'si'); startTransition(() => accion(fd)); };
   const subir = async e => {

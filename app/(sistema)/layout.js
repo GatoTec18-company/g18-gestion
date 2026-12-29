@@ -41,11 +41,12 @@ const MENU = [
   ['Finanzas y caja', 'billete', [
     ['/caja', 'Caja y bancos', 'libro'],
     ['/libro', 'Libro diario', 'libro'],
-    ['/gastos-fijos', 'Gastos fijos', 'gastos_fijos'],
+    ['/gastos-fijos', 'Gastos', 'gastos_fijos'],
     ['/creditos', 'Créditos y bancos', 'creditos'],
     ['/prestamos', 'Préstamos', 'libro'],
     ['/cierre', 'Cierre de mes', 'cierre']]],
   ['Cartera', 'tarjeta', [
+    ['/cartera/saldos', 'Me deben y debo', 'cartera'],
     ['/cartera', 'Seguimiento de ventas', 'cartera'],
     ['/consignacion?tab=cartera', 'Cartera de tiendas', 'consignacion']]],
   ['Clientes y proveedores', 'personas', [
@@ -58,6 +59,7 @@ const MENU = [
     ['/mi-sueldo', 'Mi sueldo', 'mi_sueldo']]],
   ['Informes', 'barras', [
     ['/reportes', '¿A dónde se fue la plata?', 'reportes'],
+    ['/utilidad', 'Utilidad del mes', 'reportes'],
     ['/proyeccion', '¿Me alcanza la plata?', 'reportes'],
     ['/consignacion/reportes', 'Reportes de consignación', 'consignacion']]],
   ['Administración', 'candado', [
