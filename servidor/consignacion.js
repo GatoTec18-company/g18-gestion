@@ -288,7 +288,10 @@ export const anularEntrega = accion('consignacion_autorizar', async (ctx, fd) =>
   return { ok: true, mensaje: msg };
 });
 
-// Recepción: la tienda confirma en su portal, o nosotros la registramos con el acta firmada en papel
+// Recepción: la confirma quien recibe, la tienda en su portal. Nosotros solo la registramos (con el acta en papel) si la tienda no tiene usuario para entrar.
+const tiendaConfirma = async (q, id) => (await q(`select c.nombre, c.usuario_id from consignatarios c
+  where c.id = $1 and c.activo and exists (select 1 from miembros m where m.user_id = c.usuario_id and m.activo)`, [id]))[0];
+
 async function recibir(q, e, ctx, fd) {
   exigir(e.estado === 'autorizada', e.estado === 'recibida' ? 'Esa entrega ya se recibió.' : 'La entrega todavía no está autorizada.');
   const recibe = corto(fd.get('recibe_nombre'), 120) ?? e.recibe_nombre ?? await nombreUsuario(q, ctx.usuario.id);
@@ -301,9 +304,26 @@ export const registrarRecepcion = accion('consignacion', async (ctx, fd) => {
   let doc;
   await transaccion(async q => {
     const e = await registro(q, ctx, 'consig_entregas', texto(fd.get('id')), 'consignacion', 'Entrega');
+    const t = await tiendaConfirma(q, e.consignatario_id);
+    exigir(!t, `La recepción la confirma ${t?.nombre} desde su usuario, en Mi consignación.`);
     doc = await recibir(q, e, ctx, fd);
   }, ctx.usuario.id);
   return { ok: true, mensaje: `Recepción de ${doc} registrada.` };
+});
+
+// Si la confirmamos nosotros en lugar de la tienda, vuelve a quedar por confirmar. El inventario no cambia: se movió al autorizar.
+export const devolverAPorConfirmar = accion('consignacion', async (ctx, fd) => {
+  let msg;
+  await transaccion(async q => {
+    const e = await registro(q, ctx, 'consig_entregas', texto(fd.get('id')), 'consignacion', 'Entrega');
+    exigir(e.estado === 'recibida', 'Esa entrega no está recibida.');
+    const t = await tiendaConfirma(q, e.consignatario_id);
+    exigir(t, 'La tienda no tiene un usuario activo para confirmarla.');
+    exigir(e.recibido_por !== t.usuario_id, 'Esa recepción la confirmó la tienda: no se puede quitar.');
+    await q(`update consig_entregas set estado = 'autorizada', recibido_por = null, recibido_en = null, recepcion_nota = null where id = $1`, [e.id]);
+    msg = `${numeroDoc('ENT', e.numero)} quedó por confirmar. Ahora la confirma ${t.nombre} desde su usuario.`;
+  }, ctx.usuario.id);
+  return { ok: true, mensaje: msg };
 });
 
 export const tiendaConfirmarRecepcion = accion(null, async (ctx, fd) => {

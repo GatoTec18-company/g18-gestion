@@ -8,7 +8,7 @@ import { Encabezado } from '@/components/ui/Comunes';
 import Comprobantes from '@/components/ui/Comprobantes';
 import FormAccion from '@/components/formularios/FormAccion';
 import LineasEntrega from '@/components/formularios/LineasEntrega';
-import { anularEntrega, autorizarEntrega, editarEntrega, registrarRecepcion } from '@/servidor/consignacion';
+import { anularEntrega, autorizarEntrega, devolverAPorConfirmar, editarEntrega, registrarRecepcion } from '@/servidor/consignacion';
 
 const uuid = v => /^[0-9a-f-]{36}$/i.test(v ?? '');
 
@@ -42,7 +42,7 @@ export default async function Entrega({ params, searchParams }) {
         {e.estado === 'recibida' && <Link href={`/consignacion/entregas/${e.id}/imprimir?doc=acta`} className="btn-sec btn-link"><Icono n="imprimir" /> Acta de recepción</Link>}
       </div>
       {ctx.sp.nueva && e.estado === 'borrador' && <p className="aviso ok">Entrega {e.doc} guardada como borrador. Falta autorizarla para que entre al inventario de la tienda.</p>}
-      {e.estado === 'autorizada' && <p className="aviso">La tienda todavía no ha confirmado que recibió esta mercancía.</p>}
+      {e.estado === 'autorizada' && <p className="aviso">{e.tienda_confirma ? `Falta que ${e.consignatario} confirme desde su usuario que recibió esta mercancía.` : 'La tienda todavía no ha confirmado que recibió esta mercancía.'}</p>}
 
       <section className="caja">
         <h2>Productos <small>{e.unidades} und. · total pactado {cop(e.totalPactado)}</small></h2>
@@ -90,12 +90,18 @@ export default async function Entrega({ params, searchParams }) {
                 <p className="muted ancho">Al autorizar, la mercancía se descuenta de la bodega (si ese producto ya se contó), entra al inventario consignado (kardex) y la tienda la ve en su portal para confirmar la recepción.</p>
               </FormAccion>)}
             {e.estado === 'borrador' && !autoriza && <p className="muted">Falta que alguien con permiso de <b>Autorizar consignación</b> la autorice.</p>}
-            {e.estado === 'autorizada' && opera && (
+            {e.estado === 'autorizada' && opera && !e.tienda_confirma && (
               <FormAccion action={registrarRecepcion} boton="Registrar recepción" limpiar={false}>
                 <input type="hidden" name="id" value={e.id} />
                 <label>Recibió<input name="recibe_nombre" defaultValue={e.recibe_nombre ?? ''} maxLength={120} /></label>
                 <label className="ancho">Diferencias o novedades (opcional)<input name="recepcion_nota" maxLength={500} placeholder="Ej. llegó una caja golpeada" /></label>
-                <p className="muted ancho">Úsalo si la tienda firmó el acta en papel en lugar de confirmar en su portal.</p>
+                <p className="muted ancho">Esta tienda no tiene usuario para confirmar: regístrala cuando te firmen el acta en papel.</p>
+              </FormAccion>)}
+            {e.estado === 'recibida' && opera && e.tienda_confirma && e.recibido_por !== e.tienda_usuario && (
+              <FormAccion action={devolverAPorConfirmar} boton="Dejar por confirmar" limpiar={false}
+                confirmar={`¿Dejar ${e.doc} por confirmar? La confirmará ${e.consignatario} desde su usuario.`}>
+                <input type="hidden" name="id" value={e.id} />
+                <p className="muted ancho">Esta recepción la confirmó {e.recibido_nombre ?? 'alguien de la empresa'}, no la tienda. Al dejarla por confirmar, el inventario no cambia.</p>
               </FormAccion>)}
             {autoriza && (
               <FormAccion action={anularEntrega} boton="Anular entrega" limpiar={false}
